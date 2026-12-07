@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <!-- Added to the Home screen, the page opens full screen: Safari offers no other way. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Touchbridge">
+  <link rel="apple-touch-icon" href="/static/icon.png">
+  <link rel="icon" href="/static/icon.png">
+  <title>Touchbridge</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="app">
+  <section id="pair-screen" class="screen pair-screen">
+    <div class="pair-card">
+      <h1>Collega questo dispositivo</h1>
+      <label for="token-input">Scrivi il codice di 6 caratteri che vedi sul computer</label>
+      <input id="token-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false">
+      <button id="pair-btn" class="key key-primary">Collega</button>
+      <div id="pair-error" class="pair-error" role="alert"></div>
+      <div id="pair-status" class="pair-status" aria-live="polite">Connessione al computer...</div>
+    </div>
+  </section>
+
+  <section id="control-screen" class="screen control-screen hidden">
+    <header id="control-bar" class="control-bar">
+      <div class="conn">
+        <span id="conn-dot" class="dot dot-off" aria-hidden="true"></span>
+        <span id="conn-text" aria-live="polite">Scollegato</span>
+      </div>
+      <div class="pager">
+        <div id="page-name" class="page-name" aria-live="polite">Mouse</div>
+        <div class="page-dots">
+          <button data-page="0" class="page-dot is-on" aria-label="Mouse"></button>
+          <button data-page="1" class="page-dot" aria-label="Tasti"></button>
+          <button data-page="2" class="page-dot" aria-label="Widget"></button>
+          <button data-page="3" class="page-dot" aria-label="Dashboard"></button>
+        </div>
+      </div>
+      <div id="mode-tabs" class="tabs">
+        <button id="tab-touchpad" class="tab is-on">Touchpad</button>
+        <button id="tab-touchscreen" class="tab">Touchscreen</button>
+      </div>
+    </header>
+
+    <div id="pages" class="pages">
+      <div id="track" class="track">
+        <section id="slide-0" class="slide">
+        <div class="control-body">
+          <div id="touch-area" class="pad-surface">
+            <div class="pad-grid"></div>
+            <div id="pointer-dot" class="pointer-dot hidden"></div>
+            <div id="overlay" class="overlay hidden"></div>
+          </div>
+          <div class="actions">
+            <button data-btn="left" class="key">Sinistro</button>
+            <button data-btn="right" class="key">Destro</button>
+            <button id="drag-toggle" class="key">Trascina</button>
+            <button id="calibrate" class="key hidden">Calibra</button>
+          </div>
+        </div>
+        <div id="msg" class="msg" aria-live="polite"></div>
+        </section>
+        <section id="slide-1" class="slide">
+          <div class="key-row">
+            <button data-action="previous" class="key tile"><span class="icon" aria-hidden="true">&#9198;</span><span>Indietro</span></button>
+            <button data-action="play_pause" class="key tile" aria-label="Play o pausa"><span class="icon" aria-hidden="true">&#9199;</span><span>Play / Pausa</span></button>
+            <button data-action="next" class="key tile"><span class="icon" aria-hidden="true">&#9197;</span><span>Avanti</span></button>
+          </div>
+          <div class="key-row">
+            <button data-action="volume_down" class="key tile" aria-label="Abbassa il volume"><span class="icon" aria-hidden="true">&#128265;</span><span>Volume -</span></button>
+            <button id="key-mute" data-action="mute" class="key tile"><span class="icon" aria-hidden="true">&#128263;</span><span>Muto</span></button>
+            <button data-action="volume_up" class="key tile" aria-label="Alza il volume"><span class="icon" aria-hidden="true">&#128266;</span><span>Volume +</span></button>
+          </div>
+          <div class="key-row">
+            <button id="key-mic" data-action="mic" class="key tile"><span class="icon" aria-hidden="true">&#127908;</span><span id="mic-label">Microfono</span></button>
+            <button data-action="lock" class="key tile"><span class="icon" aria-hidden="true">&#128274;</span><span>Blocca computer</span></button>
+            <button data-action="screenshot" class="key tile"><span class="icon" aria-hidden="true">&#128247;</span><span>Screenshot</span></button>
+          </div>
+          <div class="key-row">
+            <button data-action="app_browser" class="key tile"><span class="icon" aria-hidden="true">&#127760;</span><span id="label-app_browser">Browser</span></button>
+            <button data-action="app_files" class="key tile"><span class="icon" aria-hidden="true">&#128193;</span><span id="label-app_files">File</span></button>
+            <button data-action="app_notes" class="key tile"><span class="icon" aria-hidden="true">&#128221;</span><span id="label-app_notes">Note</span></button>
+          </div>
+          <div class="key-row">
+            <button data-action="window_previous" class="key tile" aria-label="Finestra precedente"><span class="icon" aria-hidden="true">&#9664;</span><span>Finestra prec.</span></button>
+            <button data-action="window_next" class="key tile" aria-label="Finestra successiva"><span class="icon" aria-hidden="true">&#9654;</span><span>Finestra succ.</span></button>
+            <button data-action="desktop_previous" class="key tile" aria-label="Scrivania precedente"><span class="icon" aria-hidden="true">&#8678;</span><span>Scrivania prec.</span></button>
+            <button data-action="desktop_next" class="key tile" aria-label="Scrivania successiva"><span class="icon" aria-hidden="true">&#8680;</span><span>Scrivania succ.</span></button>
+          </div>
+          <div id="keys-msg" class="msg keys-msg" aria-live="polite"></div>
+        </section>
+        <section id="slide-2" class="slide">
+          <div class="scroll">
+            <p class="hint">Tocca un widget per aggiungerlo alla Dashboard o toglierlo.</p>
+            <div id="catalogue"></div>
+          </div>
+        </section>
+        <section id="slide-3" class="slide">
+          <div class="scroll">
+            <p id="dash-empty" class="hint">La Dashboard è vuota: scegli i widget dalla pagina Widget.</p>
+            <div id="dash-cards" class="cards"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+  <div id="widget-say" class="spoken" aria-live="polite"></div>
+  <script src="/static/widgets.js"></script>
+  <script src="/static/widgets-kit.js"></script>
+  <script src="/static/widgets-looks.js"></script>
+  <script src="/static/widgets-computer.js"></script>
+  <script src="/static/widgets-tempo.js"></script>
+  <script src="/static/widgets-mondo.js"></script>
+  <script src="/static/widgets-svago.js"></script>
+  <script src="/static/client.js"></script>
+</body>
+</html>

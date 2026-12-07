@@ -1,0 +1,181 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { load } = require('./page');
+
+const ready = () => { const page = load(); page.config({}); page.el('pages').clientWidth = 400; page.el('control-bar').clientWidth = 400; return page; };
+const name = (page) => page.el('page-name').textContent;
+
+test('starts on the mouse page', () => {
+  assert.strictEqual(name(ready()), 'Mouse');
+});
+
+test('swiping the bar changes page', () => {
+  const page = ready();
+  page.swipe('control-bar', 300, 150, 500);
+  assert.strictEqual(name(page), 'Tasti');
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-25%,0,0)');
+});
+
+test('on the mouse page the surface below the bar does not change page', () => {
+  const page = ready();
+  page.swipe('pages', 350, 50, 200);
+  assert.strictEqual(name(page), 'Mouse');
+});
+
+test('on the other pages swiping anywhere changes page', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  page.swipe('pages', 300, 150, 500);
+  assert.strictEqual(name(page), 'Widget');
+  page.swipe('pages', 150, 300, 500);
+  assert.strictEqual(name(page), 'Tasti');
+});
+
+test('a short slow drag snaps back, a quick flick does not', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  page.swipe('pages', 300, 230, 800);
+  assert.strictEqual(name(page), 'Tasti');
+  page.swipe('pages', 300, 230, 120);
+  assert.strictEqual(name(page), 'Widget');
+});
+
+test('no wrapping past the first and last page', () => {
+  const page = ready();
+  page.swipe('control-bar', 50, 350, 200);
+  assert.strictEqual(name(page), 'Mouse');
+  page.dots[3].onclick();
+  page.swipe('pages', 350, 50, 200);
+  assert.strictEqual(name(page), 'Dashboard');
+});
+
+test('a vertical drag does not change page', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  page.swipe('pages', 300, 220, 200, 200);
+  assert.strictEqual(name(page), 'Tasti');
+});
+
+test('an interrupted swipe snaps back', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  page.swipe('pages', 300, 100, 200, 0, 'touchcancel');
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-25%,0,0)');
+});
+
+test('leaving the mouse page releases Trascina and cancels calibration', () => {
+  const page = ready();
+  page.el('tab-touchscreen').onclick();
+  page.el('calibrate').onclick();
+  page.el('drag-toggle').onclick();
+  page.sent();
+  page.dots[1].onclick();
+  assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'action'), [{ type: 'buttons', button: 'left', action: 'up' }]);
+  assert.strictEqual(page.shown('overlay'), false);
+  assert.strictEqual(page.el('drag-toggle').classList.contains('is-on'), false);
+});
+
+test('leaving the mouse page releases a finger held on the surface', () => {
+  const page = ready();
+  page.el('tab-touchscreen').onclick();
+  page.down([50, 50]);
+  page.runTimers();
+  page.sent();
+  page.dots[1].onclick();
+  assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'action').map((m) => m.action), ['up']);
+});
+
+test('the mode tabs show only on the mouse page', () => {
+  const page = ready();
+  page.dots[2].onclick();
+  assert.strictEqual(page.el('mode-tabs').classList.contains('invisible'), true);
+  page.dots[0].onclick();
+  assert.strictEqual(page.el('mode-tabs').classList.contains('invisible'), false);
+});
+
+test('the page survives a reconnection', () => {
+  const page = ready();
+  page.dots[2].onclick();
+  page.socket().drop();
+  page.runTimers();
+  page.config({});
+  assert.strictEqual(name(page), 'Widget');
+});
+
+test('a finger resting on the bar does not leave the pad button pressed', () => {
+  const page = ready();
+  page.el('tab-touchscreen').onclick();
+  page.down([50, 50]);
+  page.runTimers();
+  page.restFingerElsewhere();
+  page.sent();
+  page.up([50, 50]);
+  assert.deepStrictEqual(page.sent().map((m) => m.action), ['up']);
+});
+
+test('a second finger during a swipe puts the page back in place', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  page.touch('pages', 'touchstart', 300);
+  page.touch('pages', 'touchmove', 200);
+  page.touch('pages', 'touchstart', 200, 350);
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-25%,0,0)');
+  assert.strictEqual(page.el('track').classList.contains('is-dragging'), false);
+});
+
+test('a tap on the mouse surface does not end a swipe on the bar', () => {
+  const page = ready();
+  page.touch('control-bar', 'touchstart', 300);
+  page.touch('control-bar', 'touchmove', 150);
+  page.touch('pages', 'touchend');
+  assert.strictEqual(name(page), 'Mouse');
+  page.touch('control-bar', 'touchend');
+  assert.strictEqual(name(page), 'Tasti');
+});
+
+test('on the long pages an up and down drag is left to the list', () => {
+  const page = ready();
+  page.dots[3].onclick();
+  let blocked = 0;
+  const fire = (type, x, y) => page.el('pages').handlers[type]({
+    preventDefault: () => { blocked++; }, touches: [{ clientX: x, clientY: y }], changedTouches: [],
+  });
+  fire('touchstart', 200, 300);
+  fire('touchmove', 195, 250);
+  fire('touchmove', 100, 150);
+  assert.strictEqual(blocked, 0);
+  fire('touchstart', 200, 300);
+  fire('touchmove', 100, 295);
+  assert.strictEqual(blocked, 1);
+});
+
+test('dragging on a slider does not turn the page', () => {
+  const page = ready();
+  page.dots[3].onclick();
+  const fire = (type, x) => page.el('pages').handlers[type]({
+    preventDefault() {}, target: { nodeName: 'INPUT' }, touches: [{ clientX: x, clientY: 100 }], changedTouches: [],
+  });
+  fire('touchstart', 100);
+  fire('touchmove', 350);
+  fire('touchend', 350);
+  assert.strictEqual(name(page), 'Dashboard');
+});
+
+const away = (page) => [0, 1, 2, 3].map((n) => page.el(`slide-${n}`).classList.contains('is-away'));
+
+test('pages out of sight are not painted once the slide has ended', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  assert.deepStrictEqual(away(page), [false, false, false, false]);
+  page.runTimers();
+  assert.deepStrictEqual(away(page), [true, false, true, true]);
+});
+
+test('a swipe shows the neighbouring pages while the finger moves', () => {
+  const page = ready();
+  page.dots[1].onclick();
+  page.runTimers();
+  page.touch('pages', 'touchstart', 300);
+  page.touch('pages', 'touchmove', 200);
+  assert.deepStrictEqual(away(page), [false, false, false, false]);
+});
