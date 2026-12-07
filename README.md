@@ -15,7 +15,7 @@
 | **Lingua** | Interfaccia in italiano |
 | **Licenza** | [MIT](LICENSE) |
 
-[Installazione](#installazione) · [Collegare un dispositivo](#collegare-un-dispositivo) · [Le pagine](#le-pagine) · [Sicurezza](#sicurezza)
+[Installazione](#installazione) · [Collegare un dispositivo](#collegare-un-dispositivo) · [Le pagine](#le-pagine) · [Pannello admin](#pannello-admin) · [Sicurezza](#sicurezza) · [Problemi comuni](#problemi-comuni) · [Sviluppo](#sviluppo)
 
 > **Attenzione.** Un dispositivo abbinato comanda davvero il computer: muove il mouse, scrive, legge gli appunti, lo spegne. Usa Touchbridge solo su reti di cui ti fidi e leggi la sezione [Sicurezza](#sicurezza).
 
@@ -38,11 +38,23 @@ La prima volta:
 - **Mac:** consenti il Terminale in Impostazioni di Sistema → Privacy e sicurezza → **Accessibilità**. Senza, mouse e tasti non fanno nulla.
 - **Windows:** quando il firewall lo chiede, consenti solo le **reti private**.
 
+Sul Mac alcuni widget fanno comparire altre richieste la prima volta che li usi: **Automazione** per riavviare, spegnere e leggere il brano di Musica o Spotify, e **Notifiche** per i promemoria.
+
 **Cosa fa lo script.** Se manca, scarica [uv](https://docs.astral.sh/uv/) da astral.sh; con uv scarica Python 3.12 (se serve) e le librerie, nella cartella del tuo utente. Non chiede diritti di amministratore. Stai eseguendo un programma preso da internet: se preferisci, leggi prima [install.sh](install.sh) o [install.ps1](install.ps1).
 
 **Aggiornare:** chiudi Touchbridge e ripeti lo stesso comando.
 
-**Disinstallare:** `~/.local/bin/uv tool uninstall touchbridge` (su Windows `%USERPROFILE%\.local\bin\uv tool uninstall touchbridge`; se avevi già uv, basta `uv tool uninstall touchbridge`), poi elimina l'icona e, se vuoi, la cartella `.touchbridge` con i tuoi dati.
+**Disinstallare.** Esegui il comando del tuo sistema, poi elimina l'icona dalla scrivania e, se vuoi cancellare anche i tuoi dati, la cartella `.touchbridge` nella cartella del tuo utente.
+
+Mac:
+```bash
+~/.local/bin/uv tool uninstall touchbridge
+```
+Windows (PowerShell):
+```powershell
+& "$env:USERPROFILE\.local\bin\uv.exe" tool uninstall touchbridge
+```
+Se avevi già `uv` installato per conto tuo, basta `uv tool uninstall touchbridge`.
 
 ### Installazione a mano
 Serve **Python 3.11 o 3.12**: le versioni più recenti non vanno, alcune librerie fissate non le supportano.
@@ -84,7 +96,12 @@ Si passa da una all'altra scorrendo la barra in alto (o la pagina stessa, tranne
 | Media e mondo | in riproduzione, casse o cuffie, meteo, previsioni, alba e tramonto, qualità dell'aria, notizie, cambi, ricorrenze, suoni rilassanti |
 | Utilità | convertitore, contatore, password, dado e moneta, estrazione, metronomo, segnapunti, proverbio, respirazione, pause e acqua |
 
-Limiti: la luminosità si regola solo sugli schermi integrati; su Windows *casse o cuffie* apre il pannello di scelta di Windows; sul Mac *in riproduzione* vede solo Musica e Spotify.
+**Limiti**
+- La luminosità si regola solo sugli schermi integrati.
+- Su Windows *casse o cuffie* apre il pannello di scelta di Windows.
+- Sul Mac *in riproduzione* vede solo Musica e Spotify, e le versioni recenti di macOS non rivelano il nome della rete Wi‑Fi.
+- Promemoria sul computer, spegnimento programmato e *tieni sveglio* vivono nel server: se lo chiudi si perdono.
+- Uno spegnimento programmato che il computer salta perché era in stop viene annullato.
 
 **Preferiti.** Il widget apre le voci di `~/.touchbridge/favorites.json`, che si scrive a mano sul computer. Senza il file offre Download, Documenti, Immagini e Scrivania.
 ```json
@@ -92,6 +109,15 @@ Limiti: la luminosità si regola solo sugli schermi integrati; su Windows *casse
 ```
 
 **Servizi esterni.** Solo se usi quei widget, il computer (non il dispositivo) contatta: Open‑Meteo (gli invia il nome della città che scrivi), Frankfurter per i cambi, ANSA, Rai News e BBC per i titoli. Il widget *internet* apre una connessione a `1.1.1.1`.
+
+## Pannello admin
+Sul computer dove gira Touchbridge apri `http://127.0.0.1:8000/admin`. Mostra il codice e i dispositivi collegati, con indirizzo, browser e tempo di risposta.
+
+- **Abbina** fa entrare un dispositivo in attesa, senza scrivere il codice.
+- **Grant control** passa il controllo a un altro dispositivo abbinato.
+- **Dimentica** toglie un dispositivo ricordato: dovrà abbinarsi di nuovo, e il codice cambia.
+- **Reset calibration** azzera la calibrazione del touchscreen.
+- **Refresh** aggiorna l'elenco: la pagina non lo fa da sola.
 
 ## Cosa resta salvato sul computer
 Nella cartella `~/.touchbridge/`:
@@ -111,30 +137,70 @@ Nella cartella `~/.touchbridge/`:
 - `--insecure-open` toglie il codice: **chiunque sulla rete comanda il computer**. Da non usare.
 
 ## Opzioni
-Si aggiungono al comando di avvio (l'icona le accetta da terminale).
+Si aggiungono al comando di avvio. Con l'installazione automatica si passano all'icona da terminale, per esempio sul Mac `~/Desktop/Touchbridge.command --port 9000`.
 ```
 --port 8000          porta
 --bind 0.0.0.0       indirizzo su cui ascoltare
---token ABC123       codice fisso invece di uno nuovo
+--token ABC123       codice fisso invece di uno nuovo (almeno 6 caratteri)
+--pair-length 8      lunghezza del codice generato (almeno 6)
 --debug              scrive ogni evento
 --admin-open         pannello admin raggiungibile dalla rete
 --insecure-open      nessun codice (sconsigliato)
 ```
 
 ## Sviluppo
+Dopo l'[installazione a mano](#installazione-a-mano):
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m unittest
 node --test tests/*.test.js
 ```
-Il codice è in `touchbridge/app/`: il server in `main.py`, le richieste dei widget in `hostwidgets.py` (con `host_mac.py`, `host_windows.py`, `netwidgets.py`), la pagina in `static/`. `client.js` e `widgets*.js` restano **ES5** e il CSS evita `gap`, `inset` e `grid`, per Safari 9: un test lo controlla.
-
 I test non muovono il mouse e non toccano il sistema. Su Windows quelli specifici del Mac vengono saltati.
+
+`client.js` e `widgets*.js` restano **ES5** e il CSS evita `gap`, `inset` e `grid`, per Safari 9: un test lo controlla. Se cambi `requirements.txt`, aggiorna anche `pyproject.toml` (un altro test lo ricorda).
+
+### Dove sta cosa
+| File in `touchbridge/app/` | Contenuto |
+|---|---|
+| `main.py`, `session.py`, `devices.py`, `dashboard.py` | server, abbinamento, dispositivi ricordati, Dashboard salvata |
+| `input/` | mouse per macOS e Windows |
+| `actions.py`, `windows_actions.py`, `desktop.py`, `win32.py` | pagina Tasti e chiamate di sistema |
+| `hostwidgets.py` | elenco fisso delle richieste dei widget e controllo degli argomenti |
+| `host_mac.py`, `host_windows.py`, `netwidgets.py` | cosa fanno davvero quelle richieste |
+| `static/client.js` | connessione, mouse, tasti, pagine |
+| `static/widgets.js` | schede, catalogo, copia della Dashboard |
+| `static/widgets-*.js` | i 50 widget; `widgets-kit.js` e `widgets-looks.js` ne disegnano l'aspetto |
+
+### Protocollo
+Messaggi JSON sul WebSocket `/ws`. Un dispositivo non abbinato può solo abbinarsi (`hello`, `auth`, `pong`).
+
+| Dal dispositivo | Risposta del server |
+|---|---|
+| `hello {device_id, screen_w, screen_h, dpr}` | |
+| | `config {paired, active, client_id, token_required, apps, widgets, …}` |
+| `auth {key}` | `auth {ok}` |
+| `remember` | `remember {key}` |
+| `touch {mode, dx, dy, x, y, action}`, `buttons {button, action}`, `scroll {dx, dy}` | |
+| `action {name}` | `state {volume, muted, mic_muted}` oppure `state {error}` |
+| `widget {req, name, args}` | `widget {req, data}` oppure `widget {req, error}` |
+| `dashboard_get` | `dashboard {saved}` |
+| `dashboard_set {values}` | agli altri abbinati: `dashboard_changed {values}` |
+| `pong {id, t0}` | in risposta al `ping` periodico |
+
+| Richiesta HTTP | Chi può |
+|---|---|
+| `GET /` | chiunque in rete |
+| `POST /api/pair`, `POST /api/calibration` | la pagina di Touchbridge (codice, o dispositivo già abbinato) |
+| `GET /admin`, `GET /api/status`, `POST /api/active`, `POST /api/calibration/reset` | il computer (la rete solo con `--admin-open`) |
+| `POST /api/clients/pair`, `GET /api/devices`, `POST /api/devices/forget`, `GET /qr.png` | solo il computer |
 
 ## Problemi comuni
 - **La pagina non si apre:** stessa rete? il firewall consente la porta?
 - **Il cursore non si muove (Mac):** togli e rimetti il permesso Accessibilità.
-- **Dopo un aggiornamento qualcosa non risponde:** riavvia il server.
+- **L'icona si apre e dà subito un errore sulla porta già in uso:** Touchbridge è già acceso, o un altro programma usa la porta. Chiudi l'altra finestra o usa `--port`.
+- **I widget restano vuoti o dicono di riavviare:** il server è acceso da prima di un aggiornamento. Chiudilo e riaprilo.
+- **Chiede di nuovo il codice a ogni visita:** Safari è in navigazione privata, o cancella i dati dei siti.
+- **Dopo un cambio di rete l'indirizzo non va più:** guarda quello nuovo nella finestra di Touchbridge.
 
 ## Licenza
 [MIT](LICENSE) © 2026 digitARTI
