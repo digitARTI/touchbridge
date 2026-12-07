@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "touchbridge"
+version = "1.0.0"
+description = "Control a Mac or Windows PC from a tablet or phone on the same network"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11,<3.13"
+# The same list as requirements.txt: a test keeps them together.
+dependencies = [
+    "fastapi==0.111.0",
+    "uvicorn[standard]==0.30.1",
+    "websockets==12.0",
+    "pydantic==1.10.17",
+    "numpy==1.26.4",
+    "qrcode==7.4.2",
+    "pyobjc-framework-Quartz==10.1; platform_system == \"Darwin\"",
+    "pyobjc-framework-ApplicationServices==10.1; platform_system == \"Darwin\"",
+]
+
+[project.scripts]
+touchbridge = "touchbridge.run:main"
+
+[tool.setuptools.packages.find]
+include = ["touchbridge*"]
+
+[tool.setuptools.package-data]
+"touchbridge.app" = ["static/*"]

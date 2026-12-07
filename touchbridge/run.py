@@ -11,7 +11,10 @@ def main():
 
     ip = get_local_ip()
     url = pairing_url(ip, settings.port, settings.token if settings.require_token else None)
-    print("Open on your device:", url)
+    print("Apri sul dispositivo:", url)
+    if settings.require_token:
+        print("Codice:", settings.token)
+    print(f"Pannello su questo computer: http://127.0.0.1:{settings.port}/admin")
     qr_ascii = ascii_qr(url)
     if qr_ascii:
         show(qr_ascii)

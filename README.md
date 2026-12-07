@@ -7,7 +7,8 @@
 | A colpo d'occhio | |
 |---|---|
 | **Cosa fa** | Mouse (touchpad o touchscreen), tasti multimediali e una dashboard con 50 widget |
-| **Computer** | macOS, Windows 10/11 · Python 3.11 o 3.12 |
+| **Computer** | macOS, Windows 10/11 |
+| **Installazione** | Un comando, senza diritti di amministratore |
 | **Dispositivo** | Safari da iOS 9 o un browser recente, senza installare app |
 | **Privacy** | Nessun account e nessun cloud: il server gira sul tuo computer |
 | **Accessibilità** | Tasti, Widget e Dashboard sono pensati anche per VoiceOver; touchpad e touchscreen no |
@@ -18,14 +19,33 @@
 
 > **Attenzione.** Un dispositivo abbinato comanda davvero il computer: muove il mouse, scrive, legge gli appunti, lo spegne. Usa Touchbridge solo su reti di cui ti fidi e leggi la sezione [Sicurezza](#sicurezza).
 
-## Cosa serve
-- macOS o Windows 10/11 (per Linux c'è solo lo scheletro).
-- **Python 3.11 o 3.12.** Le versioni più recenti non vanno: alcune librerie fissate non le supportano.
-- Computer e dispositivo sulla stessa rete.
-
 ## Installazione
+Serve un Mac o un PC Windows (per Linux c'è solo lo scheletro), sulla stessa rete del dispositivo.
 
-### Mac
+**Mac**, nel Terminale:
+```bash
+curl -LsSf https://raw.githubusercontent.com/digitARTI/touchbridge/main/install.sh | sh
+```
+
+**Windows**, in PowerShell:
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/digitARTI/touchbridge/main/install.ps1 | iex"
+```
+
+Alla fine sulla scrivania c'è **Touchbridge**: doppio clic, e si apre una finestra con l'indirizzo, il codice e il QR. Chiudendola il server si ferma.
+
+La prima volta:
+- **Mac:** consenti il Terminale in Impostazioni di Sistema → Privacy e sicurezza → **Accessibilità**. Senza, mouse e tasti non fanno nulla.
+- **Windows:** quando il firewall lo chiede, consenti solo le **reti private**.
+
+**Cosa fa lo script.** Se manca, scarica [uv](https://docs.astral.sh/uv/) da astral.sh; con uv scarica Python 3.12 (se serve) e le librerie, nella cartella del tuo utente. Non chiede diritti di amministratore. Stai eseguendo un programma preso da internet: se preferisci, leggi prima [install.sh](install.sh) o [install.ps1](install.ps1).
+
+**Aggiornare:** chiudi Touchbridge e ripeti lo stesso comando.
+
+**Disinstallare:** `~/.local/bin/uv tool uninstall touchbridge` (su Windows `%USERPROFILE%\.local\bin\uv tool uninstall touchbridge`; se avevi già uv, basta `uv tool uninstall touchbridge`), poi elimina l'icona e, se vuoi, la cartella `.touchbridge` con i tuoi dati.
+
+### Installazione a mano
+Serve **Python 3.11 o 3.12**: le versioni più recenti non vanno, alcune librerie fissate non le supportano.
 ```bash
 git clone https://github.com/digitARTI/touchbridge.git
 cd touchbridge
@@ -33,19 +53,11 @@ python3.12 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 .venv/bin/python run.py --port 8000
 ```
-La prima volta macOS chiede il permesso **Accessibilità** (Impostazioni di Sistema → Privacy e sicurezza → Accessibilità) per il Terminale: senza, mouse e tasti non fanno nulla.
+Su Windows: `py -3.12 -m venv .venv`, poi `.venv\Scripts\python` al posto di `.venv/bin/python` (e `-m pip` per installare).
 
-### Windows (PowerShell)
-```powershell
-git clone https://github.com/digitARTI/touchbridge.git
-cd touchbridge
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python run.py --port 8000
-```
-- Quando il firewall lo chiede, consenti l'accesso solo sulle **reti private**.
+### Note su Windows
 - Windows non lascia comandare le finestre avviate come amministratore né le richieste di conferma (UAC).
-- Il supporto Windows è nuovo: installazione, server, audio, appunti e informazioni di sistema sono provati; mouse e tasti vanno ancora verificati davanti al PC.
+- Il supporto è nuovo: installazione, server, audio, appunti e informazioni di sistema sono provati; mouse e tasti vanno ancora verificati davanti al PC.
 
 ## Collegare un dispositivo
 All'avvio il server stampa l'indirizzo, il codice di 6 caratteri e un QR.
@@ -99,6 +111,7 @@ Nella cartella `~/.touchbridge/`:
 - `--insecure-open` toglie il codice: **chiunque sulla rete comanda il computer**. Da non usare.
 
 ## Opzioni
+Si aggiungono al comando di avvio (l'icona le accetta da terminale).
 ```
 --port 8000          porta
 --bind 0.0.0.0       indirizzo su cui ascoltare

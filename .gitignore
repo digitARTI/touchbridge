@@ -28,3 +28,7 @@ touchbridge/retrospective/
 touchbridge/runs/
 touchbridge/tasks/
 touchbridge/tests/
+
+# packaging
+build/
+*.egg-info/
