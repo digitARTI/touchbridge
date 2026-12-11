@@ -24,8 +24,40 @@
     load();
   };
 
+  const windowsToggle = document.getElementById('windows-toggle');
+  const windowsState = document.getElementById('windows-state');
+  const windowsPermission = document.getElementById('windows-permission');
+  const windowsNote = document.getElementById('windows-note');
+  const windowsHint = document.getElementById('windows-hint');
+  let windowsEnabled = false;
+  let windowsLocal = true; // set to false when the server refuses a change from here
+
+  async function loadWindows() {
+    const res = await fetch('/api/windows');
+    if (!res.ok) return;
+    const w = await res.json();
+    windowsEnabled = w.enabled;
+    const available = w.supported || w.screen;
+    windowsState.textContent = available ? (w.enabled ? 'Acceso' : 'Spento') : 'Non disponibile su questo computer';
+    windowsToggle.setAttribute('aria-pressed', w.enabled ? 'true' : 'false');
+    windowsToggle.classList.toggle('is-on', w.enabled);
+    windowsPermission.textContent = available && w.enabled && !w.permitted
+      ? 'Consenti Registrazione schermo al Terminale in Impostazioni di Sistema → Privacy e sicurezza' : '';
+    windowsHint.textContent = w.screen && !w.supported ? 'Su Windows mostra solo lo schermo nel Touchscreen' : '';
+    windowsToggle.disabled = !available || w.locked || !windowsLocal;
+    windowsNote.textContent = w.locked ? 'Spento: Touchbridge è avviato senza codice'
+      : !windowsLocal ? 'Si cambia solo dal computer' : '';
+  }
+
+  windowsToggle.onclick = async () => {
+    const res = await fetch('/api/windows', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ enabled: !windowsEnabled }) });
+    if (res.status === 403) windowsLocal = false;
+    loadWindows();
+  };
+
   async function load() {
     loadDevices();
+    loadWindows();
     const res = await fetch('/api/status');
     const data = await res.json();
     tokenBadge.textContent = data.pairing_token ? `token ${data.pairing_token}` : 'open';

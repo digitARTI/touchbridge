@@ -27,7 +27,22 @@ class VoiceOverMarkupTest(unittest.TestCase):
 
     def test_page_buttons_are_called_like_their_pages(self):
         self.assertEqual([a.get("aria-label") for a in self.having("data-page")],
-                         ["Mouse", "Tasti", "Widget", "Dashboard"])
+                         ["Mouse", "Tasti", "Widget", "Dashboard", "Finestre"])
+
+    def test_page_buttons_show_an_icon_and_their_name(self):
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        bar = html[html.index('class="page-bar"'):html.index("</nav>")]
+        for name in ["Mouse", "Tasti", "Widget", "Dashboard", "Finestre"]:
+            self.assertIn('<span class="page-label" aria-hidden="true">%s</span>' % name, bar)
+        self.assertEqual(bar.count('class="icon page-icon" aria-hidden="true"'), 5)
+
+    def test_mode_buttons_are_icons_called_by_name(self):
+        for tab, name in (("tab-touchpad", "Touchpad"), ("tab-touchscreen", "Touchscreen")):
+            self.assertEqual(self.by_id[tab].get("aria-label"), name)
+        html = (STATIC / "index.html").read_text(encoding="utf-8")
+        tabs = html[html.index('id="mode-tabs"'):]
+        tabs = tabs[:tabs.index("</div>")]
+        self.assertEqual(tabs.count('<svg class="icon mode-icon" aria-hidden="true"'), 2)
 
     def test_icons_are_not_read(self):
         icons = [a for a in self.tags if "icon" in a.get("class", "").split()]
@@ -49,11 +64,12 @@ class VoiceOverMarkupTest(unittest.TestCase):
         self.assertEqual(self.by_id["pair-error"].get("role"), "alert")
 
     def test_every_page_can_be_hidden_from_the_reader(self):
-        self.assertEqual([i for i in range(4) if f"slide-{i}" not in self.by_id], [])
+        self.assertEqual([i for i in range(5) if f"slide-{i}" not in self.by_id], [])
 
     def test_the_page_does_not_assume_a_mac_or_an_ipad(self):
         for name in ["index.html"] + [p.name for p in STATIC.glob("*s.js") if p.name != "admin.js"] + ["client.js"]:
-            text = (STATIC / name).read_text(encoding="utf-8")
+            # The one sentence about the Mac is shown only when the computer is not one.
+            text = (STATIC / name).read_text(encoding="utf-8").replace("Per ora funziona solo sul Mac", "")
             for word in ("sul Mac", "al Mac", "Blocca Mac", "Mac non", "questo iPad"):
                 self.assertNotIn(word, text, name)
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 import time
+from typing import Optional
 
 import Quartz
 
@@ -12,6 +13,10 @@ BUTTON_MAP = {
     "middle": (Quartz.kCGEventOtherMouseDown, Quartz.kCGEventOtherMouseUp, Quartz.kCGEventOtherMouseDragged, Quartz.kCGMouseButtonCenter),
 }
 
+# The trackpad's phases (CGScrollPhase and CGMomentumScrollPhase).
+SCROLL_PHASES = {"began": 1, "changed": 2, "ended": 4}
+MOMENTUM_PHASES = {"momentum_begin": 1, "momentum": 2, "momentum_end": 3}
+
 
 class MacOSBackend(InputBackend):
     def __init__(self):
@@ -22,6 +27,7 @@ class MacOSBackend(InputBackend):
         self._held = None
         self._last_press = None  # (button, time, position)
         self._clicks = 1
+        self._scrolled = [0.0, 0.0]  # parts of a pixel not sent yet, vertical then horizontal
 
     def _current_pos(self):
         loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
@@ -55,11 +61,12 @@ class MacOSBackend(InputBackend):
         near = abs(pos.x - x) <= 10 and abs(pos.y - y) <= 10
         return self._clicks + 1 if quick and near else 1
 
-    def mouse_down(self, button: str = "left"):
+    def mouse_down(self, button: str = "left", clicks: Optional[int] = None):
         down, _, _, btn = self._button_events(button)
         self._held = button
         pos = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
-        self._clicks = self._count_click(button, pos)
+        counted = self._count_click(button, pos)  # always, so the guess keeps its history
+        self._clicks = counted if clicks is None else clicks
         event = Quartz.CGEventCreateMouseEvent(None, down, pos, btn)
         Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, self._clicks)
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
@@ -71,11 +78,34 @@ class MacOSBackend(InputBackend):
         Quartz.CGEventSetIntegerValueField(event, Quartz.kCGMouseEventClickState, self._clicks)
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
 
-    def click(self, button: str = "left"):
-        self.mouse_down(button)
+    def click(self, button: str = "left", clicks: Optional[int] = None):
+        """clicks forces the click state (1 or 2); None guesses it from time and place."""
+        self.mouse_down(button, clicks)
         self.mouse_up(button)
 
     def scroll(self, dx: float, dy: float):
         # dy positive = up, dx positive = right
         event = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 2, int(-dy), int(dx))
         Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+    def scroll_phase(self, dx: float, dy: float, phase: str):
+        """A trackpad scroll: continuous, with the fingers' phase or the momentum's after they lift.
+        Momentum steps are often under a pixel: the parts add up instead of being lost."""
+        vertical = self._whole(0, -dy)
+        horizontal = self._whole(1, dx)
+        event = Quartz.CGEventCreateScrollWheelEvent(None, Quartz.kCGScrollEventUnitPixel, 2, vertical, horizontal)
+        Quartz.CGEventSetIntegerValueField(event, Quartz.kCGScrollWheelEventIsContinuous, 1)
+        if phase in SCROLL_PHASES:
+            Quartz.CGEventSetIntegerValueField(event, Quartz.kCGScrollWheelEventScrollPhase, SCROLL_PHASES[phase])
+        else:
+            Quartz.CGEventSetIntegerValueField(event, Quartz.kCGScrollWheelEventMomentumPhase,
+                                               MOMENTUM_PHASES[phase])
+        if phase in ("ended", "momentum_end"):
+            self._scrolled = [0.0, 0.0]  # the next gesture starts from nothing
+        Quartz.CGEventPost(Quartz.kCGHIDEventTap, event)
+
+    def _whole(self, axis: int, amount: float) -> int:
+        self._scrolled[axis] += amount
+        whole = int(self._scrolled[axis])  # toward zero: the rest waits for the next step
+        self._scrolled[axis] -= whole
+        return whole

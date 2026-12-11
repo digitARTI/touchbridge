@@ -6,9 +6,11 @@ Sizes are spelled out (c_uint32...) so the structures are also right when tested
 from __future__ import annotations
 import ctypes
 import os
+import sys
 import time
 import uuid
 from contextlib import contextmanager
+from typing import Optional
 
 MOVE, WHEEL, HWHEEL = 0x0001, 0x0800, 0x1000
 VIRTUALDESK, ABSOLUTE = 0x4000, 0x8000
@@ -370,3 +372,163 @@ def set_volume(percent: int):
 def toggle_mic():
     with _endpoint(1) as microphone:
         _call(microphone, 14, (ctypes.c_int, ctypes.c_void_p), not _muted(microphone), None)
+
+
+# ---- screen grab (GDI) ----
+
+class _BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [("biSize", ctypes.c_uint32), ("biWidth", ctypes.c_int32), ("biHeight", ctypes.c_int32),
+                ("biPlanes", ctypes.c_uint16), ("biBitCount", ctypes.c_uint16),
+                ("biCompression", ctypes.c_uint32), ("biSizeImage", ctypes.c_uint32),
+                ("biXPelsPerMeter", ctypes.c_int32), ("biYPelsPerMeter", ctypes.c_int32),
+                ("biClrUsed", ctypes.c_uint32), ("biClrImportant", ctypes.c_uint32)]
+
+
+_SRCCOPY, _CAPTUREBLT = 0x00CC0020, 0x40000000
+_HGDI_ERROR = 0xFFFFFFFF
+
+
+def _gdi32():
+    return ctypes.WinDLL("gdi32", use_last_error=True)
+
+
+def grab_screen():
+    """The main screen as (width, height, BGRA bytes, rows from the top)."""
+    user32 = _user32()
+    gdi32 = _gdi32()
+    handle = ctypes.c_void_p  # HDC and HBITMAP are pointer-sized: the default int would cut them
+    user32.GetDC.restype = handle
+    user32.GetDC.argtypes = [handle]
+    user32.ReleaseDC.argtypes = [handle, handle]
+    gdi32.CreateCompatibleDC.restype = handle
+    gdi32.CreateCompatibleDC.argtypes = [handle]
+    gdi32.CreateCompatibleBitmap.restype = handle
+    gdi32.CreateCompatibleBitmap.argtypes = [handle, ctypes.c_int, ctypes.c_int]
+    gdi32.SelectObject.restype = handle
+    gdi32.SelectObject.argtypes = [handle, handle]
+    gdi32.BitBlt.argtypes = [handle, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                             handle, ctypes.c_int, ctypes.c_int, ctypes.c_uint32]
+    gdi32.GetDIBits.argtypes = [handle, handle, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p,
+                                ctypes.c_void_p, ctypes.c_uint]
+    gdi32.DeleteObject.argtypes = [handle]
+    gdi32.DeleteDC.argtypes = [handle]
+    width, height = screen_size()
+    screen = memory_dc = bitmap = old = None
+    try:
+        screen = user32.GetDC(None)
+        if not screen:
+            raise OSError(ctypes.get_last_error(), "GetDC failed")
+        memory_dc = gdi32.CreateCompatibleDC(screen)
+        bitmap = gdi32.CreateCompatibleBitmap(screen, width, height)
+        if not memory_dc or not bitmap:
+            raise OSError(ctypes.get_last_error(), "no bitmap for the screen")
+        old = gdi32.SelectObject(memory_dc, bitmap)
+        if not old or old == _HGDI_ERROR:
+            old = None
+            raise OSError(ctypes.get_last_error(), "SelectObject failed")
+        if not gdi32.BitBlt(memory_dc, 0, 0, width, height, screen, 0, 0, _SRCCOPY | _CAPTUREBLT):
+            raise OSError(ctypes.get_last_error(), "BitBlt failed")
+        gdi32.SelectObject(memory_dc, old)  # GetDIBits wants a bitmap that is not in a DC
+        old = None
+        header = _BITMAPINFOHEADER(biSize=ctypes.sizeof(_BITMAPINFOHEADER), biWidth=width,
+                                   biHeight=-height, biPlanes=1, biBitCount=32)  # negative: top-down
+        pixels = ctypes.create_string_buffer(width * height * 4)
+        if gdi32.GetDIBits(memory_dc, bitmap, 0, height, pixels, ctypes.byref(header), 0) != height:
+            raise OSError(ctypes.get_last_error(), "GetDIBits failed")
+        return width, height, pixels.raw
+    finally:
+        if old:
+            gdi32.SelectObject(memory_dc, old)
+        if memory_dc:
+            gdi32.DeleteDC(memory_dc)
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if screen:
+            user32.ReleaseDC(None, screen)
+
+
+# ---- touch injection ----
+
+PT_TOUCH = 2
+TOUCH_DOWN = 0x00010000 | 0x2 | 0x4    # new, in range, in contact
+TOUCH_UPDATE = 0x00020000 | 0x2 | 0x4
+TOUCH_UP = 0x00040000
+TOUCH_MASK_NONE = 0
+
+
+class _RECT(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_int32), ("top", ctypes.c_int32),
+                ("right", ctypes.c_int32), ("bottom", ctypes.c_int32)]
+
+
+class POINTER_INFO(ctypes.Structure):
+    _fields_ = [("pointerType", ctypes.c_uint32), ("pointerId", ctypes.c_uint32),
+                ("frameId", ctypes.c_uint32), ("pointerFlags", ctypes.c_uint32),
+                ("sourceDevice", ctypes.c_void_p), ("hwndTarget", ctypes.c_void_p),
+                ("ptPixelLocation", _POINT), ("ptHimetricLocation", _POINT),
+                ("ptPixelLocationRaw", _POINT), ("ptHimetricLocationRaw", _POINT),
+                ("dwTime", ctypes.c_uint32), ("historyCount", ctypes.c_uint32),
+                ("InputData", ctypes.c_int32), ("dwKeyStates", ctypes.c_uint32),
+                ("PerformanceCount", ctypes.c_uint64), ("ButtonChangeType", ctypes.c_int32)]
+
+
+class POINTER_TOUCH_INFO(ctypes.Structure):
+    _fields_ = [("pointerInfo", POINTER_INFO), ("touchFlags", ctypes.c_uint32),
+                ("touchMask", ctypes.c_uint32), ("rcContact", _RECT), ("rcContactRaw", _RECT),
+                ("orientation", ctypes.c_uint32), ("pressure", ctypes.c_uint32)]
+
+
+def init_touch() -> bool:
+    """Allow one touch contact with the default feedback. False on Windows 7 or on any error."""
+    try:
+        return bool(_user32().InitializeTouchInjection(1, 1))
+    except (OSError, AttributeError):
+        return False
+
+
+def inject_touch(flags: int, x: int, y: int) -> bool:
+    """Send the one contact (id 0) at a screen pixel. Never raises."""
+    try:
+        x, y = int(round(x)), int(round(y))
+        touch = POINTER_TOUCH_INFO()
+        touch.pointerInfo.pointerType = PT_TOUCH
+        touch.pointerInfo.pointerId = 0
+        touch.pointerInfo.pointerFlags = flags
+        touch.pointerInfo.ptPixelLocation = _POINT(x, y)
+        touch.touchMask = TOUCH_MASK_NONE
+        touch.rcContact = _RECT(x - 1, y - 1, x + 1, y + 1)
+        return bool(_user32().InjectTouchInput(1, ctypes.byref(touch)))
+    except (OSError, AttributeError, TypeError, ValueError, OverflowError, ctypes.ArgumentError):
+        return False
+
+
+# ---- tablet mode (Windows 10) ----
+
+_IMMERSIVE_SHELL = r"Software\Microsoft\Windows\CurrentVersion\ImmersiveShell"
+
+
+def is_windows_10() -> bool:
+    """Windows 11 (build 22000 and later) has no tablet mode."""
+    return sys.getwindowsversion().build < 22000
+
+
+def tablet_mode() -> Optional[int]:
+    """The TabletMode value (0 or 1), or None when it cannot be read."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _IMMERSIVE_SHELL) as key:
+            return int(winreg.QueryValueEx(key, "TabletMode")[0])
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def set_tablet_mode(on: bool) -> None:
+    import winreg
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _IMMERSIVE_SHELL, 0, winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, "TabletMode", 0, winreg.REG_DWORD, 1 if on else 0)
+    user32 = _user32()
+    user32.SendMessageTimeoutW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_size_t,
+                                           ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
+                                           ctypes.c_void_p]
+    # tell the shell the setting changed (WM_SETTINGCHANGE to every window)
+    user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "UserInteractionMode", 0x0002, 1000, None)

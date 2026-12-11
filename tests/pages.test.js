@@ -13,7 +13,7 @@ test('swiping the bar changes page', () => {
   const page = ready();
   page.swipe('control-bar', 300, 150, 500);
   assert.strictEqual(name(page), 'Tasti');
-  assert.strictEqual(page.el('track').style.transform, 'translate3d(-25%,0,0)');
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-20%,0,0)');
 });
 
 test('on the mouse page the surface below the bar does not change page', () => {
@@ -44,9 +44,9 @@ test('no wrapping past the first and last page', () => {
   const page = ready();
   page.swipe('control-bar', 50, 350, 200);
   assert.strictEqual(name(page), 'Mouse');
-  page.dots[3].onclick();
-  page.swipe('pages', 350, 50, 200);
-  assert.strictEqual(name(page), 'Dashboard');
+  page.dots[4].onclick();
+  page.swipe('control-bar', 350, 50, 200);
+  assert.strictEqual(name(page), 'Finestre');
 });
 
 test('a vertical drag does not change page', () => {
@@ -60,7 +60,7 @@ test('an interrupted swipe snaps back', () => {
   const page = ready();
   page.dots[1].onclick();
   page.swipe('pages', 300, 100, 200, 0, 'touchcancel');
-  assert.strictEqual(page.el('track').style.transform, 'translate3d(-25%,0,0)');
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-20%,0,0)');
 });
 
 test('leaving the mouse page releases Trascina and cancels calibration', () => {
@@ -70,7 +70,7 @@ test('leaving the mouse page releases Trascina and cancels calibration', () => {
   page.el('drag-toggle').onclick();
   page.sent();
   page.dots[1].onclick();
-  assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'action'), [{ type: 'buttons', button: 'left', action: 'up' }]);
+  assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'action' && m.type !== 'screen'), [{ type: 'buttons', button: 'left', action: 'up' }]);
   assert.strictEqual(page.shown('overlay'), false);
   assert.strictEqual(page.el('drag-toggle').classList.contains('is-on'), false);
 });
@@ -82,7 +82,7 @@ test('leaving the mouse page releases a finger held on the surface', () => {
   page.runTimers();
   page.sent();
   page.dots[1].onclick();
-  assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'action').map((m) => m.action), ['up']);
+  assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'action' && m.type !== 'screen').map((m) => m.action), ['up']);
 });
 
 test('the mode tabs show only on the mouse page', () => {
@@ -119,7 +119,7 @@ test('a second finger during a swipe puts the page back in place', () => {
   page.touch('pages', 'touchstart', 300);
   page.touch('pages', 'touchmove', 200);
   page.touch('pages', 'touchstart', 200, 350);
-  assert.strictEqual(page.el('track').style.transform, 'translate3d(-25%,0,0)');
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-20%,0,0)');
   assert.strictEqual(page.el('track').classList.contains('is-dragging'), false);
 });
 
@@ -161,14 +161,14 @@ test('dragging on a slider does not turn the page', () => {
   assert.strictEqual(name(page), 'Dashboard');
 });
 
-const away = (page) => [0, 1, 2, 3].map((n) => page.el(`slide-${n}`).classList.contains('is-away'));
+const away = (page) => [0, 1, 2, 3, 4].map((n) => page.el(`slide-${n}`).classList.contains('is-away'));
 
 test('pages out of sight are not painted once the slide has ended', () => {
   const page = ready();
   page.dots[1].onclick();
-  assert.deepStrictEqual(away(page), [false, false, false, false]);
+  assert.deepStrictEqual(away(page), [false, false, false, false, false]);
   page.runTimers();
-  assert.deepStrictEqual(away(page), [true, false, true, true]);
+  assert.deepStrictEqual(away(page), [true, false, true, true, true]);
 });
 
 test('a swipe shows the neighbouring pages while the finger moves', () => {
@@ -177,5 +177,68 @@ test('a swipe shows the neighbouring pages while the finger moves', () => {
   page.runTimers();
   page.touch('pages', 'touchstart', 300);
   page.touch('pages', 'touchmove', 200);
-  assert.deepStrictEqual(away(page), [false, false, false, false]);
+  assert.deepStrictEqual(away(page), [false, false, false, false, false]);
+});
+
+test('Finestre is the fifth page', () => {
+  const page = ready();
+  page.dots[3].onclick();
+  page.swipe('control-bar', 300, 150, 500);
+  assert.strictEqual(name(page), 'Finestre');
+  assert.strictEqual(page.el('track').style.transform, 'translate3d(-80%,0,0)');
+});
+
+test('on Finestre the surface below the bar does not change page', () => {
+  const page = ready();
+  page.dots[4].onclick();
+  page.swipe('pages', 50, 350, 200);
+  assert.strictEqual(name(page), 'Finestre');
+  page.swipe('control-bar', 50, 350, 200);
+  assert.strictEqual(name(page), 'Dashboard');
+});
+
+const winCalls = (page, name) => page.win.calls.filter((c) => c[0] === name).map((c) => c[1]);
+
+test('the Finestre page is told when it is on screen', () => {
+  const page = ready();
+  assert.deepStrictEqual(winCalls(page, 'start'), ['send']);
+  page.win.calls.length = 0;
+  page.dots[4].onclick();
+  assert.deepStrictEqual(winCalls(page, 'show'), [true]);
+  page.dots[1].onclick();
+  assert.deepStrictEqual(winCalls(page, 'show'), [true, false]);
+});
+
+test('a hidden page stops the window, a visible one asks again', () => {
+  const page = ready();
+  page.dots[4].onclick();
+  page.win.calls.length = 0;
+  page.setHidden(true);
+  page.listeners.visibilitychange();
+  assert.deepStrictEqual(winCalls(page, 'show'), [false]);
+  page.setHidden(false);
+  page.listeners.visibilitychange();
+  assert.deepStrictEqual(winCalls(page, 'show'), [false, true]);
+});
+
+test('window messages and frames go to the Finestre page', () => {
+  const page = ready();
+  const list = { type: 'win_list', windows: [], enabled: true, permitted: true, supported: true };
+  page.socket().receive(JSON.stringify(list));
+  page.socket().receive(JSON.stringify({ type: 'win_error', text: 'x' }));
+  page.socket().receive(JSON.stringify({ type: 'win_closed', text: 'y' }));
+  page.socket().receive(JSON.stringify({ type: 'win_mark', id: 5, state: 'changed' }));
+  const frame = new ArrayBuffer(12);
+  page.socket().receive(frame);
+  assert.deepStrictEqual(winCalls(page, 'message').map((m) => m.type), ['win_list', 'win_error', 'win_closed', 'win_mark']);
+  assert.deepStrictEqual(winCalls(page, 'frame'), [frame]);
+  assert.strictEqual(page.socket().binaryType, 'arraybuffer');
+});
+
+test('losing the connection or the control stops the window', () => {
+  const page = ready();
+  page.config({ active: false });
+  assert.deepStrictEqual(winCalls(page, 'active'), [true, false]);
+  page.socket().drop();
+  assert.strictEqual(winCalls(page, 'drop').length, 1);
 });

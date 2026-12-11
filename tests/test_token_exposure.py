@@ -7,14 +7,15 @@ from fastapi.testclient import TestClient
 from touchbridge.app.config import Settings
 from touchbridge.app.input import base
 from touchbridge.app.main import create_app
+from touchbridge.app.windowview.base import UnsupportedHost
 
 TOKEN = "SECRET"
 
 
-def client_from(host, backend=None, **settings):
-    # Never move the real cursor from a test.
+def client_from(host, backend=None, window_host=None, **settings):
+    # Never move the real cursor nor look at the real screen from a test.
     base.BACKEND_CACHE = backend or base.NoOpBackend()
-    app = create_app(Settings(token=TOKEN, **settings))
+    app = create_app(Settings(token=TOKEN, **settings), window_host=window_host or UnsupportedHost())
 
     async def with_source_address(scope, receive, send):
         await app(dict(scope, client=(host, 50000)), receive, send)

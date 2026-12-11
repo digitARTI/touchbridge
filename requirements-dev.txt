@@ -1,2 +1,3 @@
 -r requirements.txt
 httpx<0.28  # needed by fastapi.testclient
+Pillow==10.4.0  # the Windows screen host; tests run it on any system

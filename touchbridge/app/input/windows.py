@@ -1,6 +1,8 @@
 """Mouse control on Windows. Double clicks need no help: Windows recognises them itself."""
 from __future__ import annotations
 
+from typing import Optional
+
 from .. import win32
 from .base import InputBackend
 
@@ -49,7 +51,8 @@ class WindowsBackend(InputBackend):
     def mouse_up(self, button: str = "left"):
         self._send(BUTTONS.get(button, BUTTONS["left"])[1])
 
-    def click(self, button: str = "left"):
+    def click(self, button: str = "left", clicks: Optional[int] = None):
+        # Windows counts double clicks itself (same place, in time): clicks needs no help here.
         self.mouse_down(button)
         self.mouse_up(button)
 

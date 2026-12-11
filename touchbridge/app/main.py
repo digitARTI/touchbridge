@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from .actions import MacActions, get_actions
 from .calibration import CalibrationState
@@ -21,7 +22,9 @@ from .dashboard import DashboardStore
 from .devices import DeviceStore
 from .discovery import ascii_qr, pairing_url
 from .hostwidgets import HostWidgets
+from . import momentum as inertia
 from .input.base import get_backend
+from .input.windows_touch import make_touch_pointer
 from .protocol import (
     ButtonsMessage,
     ConfigMessage,
@@ -29,10 +32,27 @@ from .protocol import (
     Mode,
     PingMessage,
     PongMessage,
+    ScreenMode,
+    ScrollEndMessage,
     ScrollMessage,
+    ScrollStopMessage,
     TouchMessage,
+    WinAck,
+    WinInput,
+    WinList,
+    WinOpen,
+    WinSize,
+    WinTabs,
+    WinView,
 )
 from .session import SessionManager
+from .settings_store import SettingsStore
+from .tablet import TabletMode
+from .windowview import get_window_host
+from .windowview.base import SCREEN_ID, View
+from .windowview.inputs import WindowInput
+from .windowview.stream import GONE, WindowStream, pack_thumb
+from .windowview.watch import TabWatcher
 
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -57,11 +77,22 @@ def same_origin(headers, host: Optional[str]) -> bool:
     return origin is None or urlsplit(origin).hostname == host
 
 
+LOST_CONTROL = "Un altro dispositivo ha il controllo"
+HOST_ERROR = "Errore del computer, riprova"
+SWITCHED_OFF = "Finestre spente dal computer"  # client.js turns it into its own hint
+WINDOW_MESSAGES = ("win_list", "win_open", "win_view", "win_size", "win_ack", "win_input", "win_close",
+                   "win_tabs")
+
+
 def create_app(settings: Settings, actions: Optional[MacActions] = None,
-               widgets: Optional[HostWidgets] = None) -> FastAPI:
+               widgets: Optional[HostWidgets] = None, window_host=None,
+               touch_pointer=None, tablet=None) -> FastAPI:
     actions = actions or get_actions()
     widgets = widgets or HostWidgets()
+    # Only built here, never asked to capture: that waits for a device to open a window.
+    host = window_host if window_host is not None else get_window_host()
     asking: dict = {}  # session id -> widget questions still being answered
+    cleanups: set = set()  # window cleanups of closed sockets, kept until they finish
     app = FastAPI(title="Touchbridge", version="0.1.0")
 
     @app.middleware("http")
@@ -86,6 +117,7 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
     backend = get_backend()
     devices = DeviceStore(settings.devices_file)
     dashboard = DashboardStore(settings.dashboard_file)
+    store = SettingsStore(settings.settings_file)
     mode_state = Mode.touchpad
     sensitivity = 1.6  # bumped up so phone pad spans the host screen more easily
     smoothing = 0.08
@@ -95,6 +127,60 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
     def log_event(msg: str):
         if settings.debug:
             print(msg)
+
+    # Real touches and tablet mode exist only on Windows (tablet mode only on 10): None or idle elsewhere.
+    if touch_pointer is None:
+        touch_pointer = make_touch_pointer(backend)
+    if tablet is None:
+        tablet = TabletMode(store, log=log_event)
+    tablet.leave()  # tablet mode left on by a crash goes back as it was
+
+    def pointer_for(session):
+        """Real touches for a device in screen mode, the mouse otherwise."""
+        return touch_pointer if session.screen_on and touch_pointer is not None else backend
+
+    async def release_held(session) -> None:
+        """Buttons a device was holding are released where they were pressed. Taken and
+        cleared here on the loop, so two releases never overlap nor send an up twice."""
+        mouse = pointer_for(session)
+        held, session.held = set(session.held), set()
+        if held:
+            await asyncio.to_thread(lambda: [mouse.mouse_up(button) for button in held])
+
+    def end_fingers(session) -> None:
+        """The fingers' scroll ends: its open phase is closed with ended."""
+        timer, session.scroll_timer = session.scroll_timer, None
+        if timer is not None:
+            timer.cancel()
+            backend.scroll_phase(0, 0, "ended")
+
+    def scroll_failed(exc: Exception) -> None:
+        log_event(f"[scroll] failed: {type(exc).__name__}")
+
+    def stop_momentum(session) -> None:
+        if session.momentum is not None:
+            session.momentum.stop()
+
+    def safely(stop, session) -> None:
+        """A refused ended or momentum_end is only noted: what the caller does next must still happen."""
+        try:
+            stop(session)
+        except Exception as exc:
+            scroll_failed(exc)
+
+    def stop_scrolling(session) -> None:
+        """Whatever scroll the session has going stops, closed with its phase."""
+        for stop in (end_fingers, stop_momentum):
+            safely(stop, session)
+
+    async def lift_everything():
+        for session in list(session_mgr.sessions.values()):
+            stop_scrolling(session)
+        if touch_pointer is not None:
+            await asyncio.to_thread(touch_pointer.release)
+        await asyncio.to_thread(tablet.leave)
+
+    app.add_event_handler("shutdown", lift_everything)  # on_event("shutdown") without its warning
 
     def build_config(session) -> dict:
         msg = ConfigMessage(
@@ -191,6 +277,120 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
         await send_config(session)
         return {"ok": True}
 
+    def windows_on() -> bool:
+        # With --insecure-open anyone on the network could see the screen: Finestre stays off.
+        return False if settings.insecure_open else bool(store.get("windows_enabled", False))
+
+    async def close_window(session, reason: Optional[str] = None) -> None:
+        """Stop the stream and the input of a session; the input releases a held button."""
+        stream, win_input, task = session.stream, session.win_input, session.win_task
+        session.stream = session.win_input = session.win_task = None
+        if stream is not None:
+            await stream.close(reason)
+        await stop_input(win_input, task)
+
+    async def stop_input(win_input, task) -> None:
+        if win_input is not None:
+            await win_input.close()
+        await stop_task(task)  # normally already ended by close()
+
+    def window_gone(session) -> None:
+        """The stream stopped by itself (window gone, capture failed): the device may
+        never say more, so the input stops now and a held button is released."""
+        win_input, task = session.win_input, session.win_task
+        session.win_input = session.win_task = None
+        if win_input is None and task is None:
+            return
+        cleanup = asyncio.create_task(stop_input(win_input, task))
+        cleanups.add(cleanup)
+        cleanup.add_done_callback(cleanups.discard)
+
+    async def stop_task(task) -> None:
+        while task is not None and not task.done():  # a cancel can be swallowed: ask again
+            task.cancel()
+            await asyncio.wait({task}, timeout=0.1)
+
+    async def stop_thumbs(session) -> None:
+        task, session.thumbs_task = session.thumbs_task, None
+        await stop_task(task)
+
+    async def stop_watcher(session) -> None:
+        watcher, task = session.watcher, session.watch_task
+        session.watcher = session.watch_task = None
+        if watcher is not None:
+            await watcher.close()
+        await stop_task(task)
+
+    async def end_windows(session, reason: Optional[str] = None, keep_screen: bool = False) -> None:
+        """Everything Finestre does for a session stops: thumbnails, watcher, stream, input,
+        and the screen mode too unless asked to keep it."""
+        await stop_thumbs(session)
+        await stop_watcher(session)
+        await close_window(session, reason)
+        if not keep_screen:
+            await leave_screen(session)
+
+    async def let_go(session) -> None:
+        """A device leaves: its scroll ends and its buttons are released, then everything it had stops."""
+        stop_scrolling(session)
+        try:
+            await release_held(session)
+        except Exception as exc:  # nobody is left to tell: note it and stop the rest anyway
+            log_event(f"[mouse] release failed: {type(exc).__name__}")
+        finally:  # a failed release must not leave the capture running
+            await end_windows(session)
+
+    async def leave_screen(session) -> None:
+        """Out of the screen mode: the screen stream stops, a finger is lifted, and tablet mode
+        goes back once no device is in screen mode any more."""
+        if session.stream is not None and session.stream.win_id == SCREEN_ID:
+            await close_window(session)
+        if not session.screen_on:
+            return
+        await release_held(session)  # where they were pressed: before the switch
+        session.screen_on = False
+        if touch_pointer is not None:
+            await asyncio.to_thread(touch_pointer.release)
+        if not any(s.screen_on for s in session_mgr.sessions.values()):
+            await asyncio.to_thread(tablet.leave)
+
+    async def send_thumbs(ids, width: int, send_bytes) -> None:
+        """One thumbnail per window, in the order of the list; a gone window is skipped."""
+        try:
+            for win_id in ids:
+                try:
+                    thumb = await asyncio.to_thread(host.thumbnail, win_id, width)
+                except Exception as exc:  # e.g. the window closed mid call: skip only that one
+                    log_event(f"[window] thumb failed: {type(exc).__name__}")
+                    continue
+                if thumb is not None:
+                    await send_bytes(pack_thumb(win_id, thumb.width, thumb.height, thumb.jpeg))
+        except Exception as exc:  # the socket went away
+            log_event(f"[window] thumbs failed: {type(exc).__name__}")
+
+    async def stop_all_windows(reason: str) -> None:
+        for session in list(session_mgr.sessions.values()):
+            # Real touches and tablet mode stay: the Touchscreen goes on without the picture.
+            await end_windows(session, reason, keep_screen=True)
+
+    @app.get("/api/windows", dependencies=[Depends(require_admin)])
+    async def api_windows():
+        return {"enabled": windows_on(), "locked": settings.insecure_open,
+                "permitted": host.permitted(), "supported": host.supported(), "screen": host.has_screen()}
+
+    @app.post("/api/windows", dependencies=[Depends(require_local)])
+    async def api_windows_set(payload: dict):
+        """Only the person at the computer decides whether devices may see its windows."""
+        if settings.insecure_open:
+            raise HTTPException(status_code=409, detail="locked while --insecure-open is on")
+        enabled = payload.get("enabled") is True
+        store.set("windows_enabled", enabled)
+        if enabled and not host.permitted():
+            host.request_permission()
+        if not enabled:
+            await stop_all_windows(SWITCHED_OFF)
+        return {"ok": True, "enabled": enabled}
+
     @app.get("/api/devices", dependencies=[Depends(require_local)])
     async def api_devices():
         return {"devices": devices.list()}
@@ -204,9 +404,9 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
             # The forgotten device may still hold the old code in a bookmark.
             settings.token = session_mgr.pairing_token = generate_token(settings.pairing_code_length)
         for session in await session_mgr.unpair(device_id):
-            for button in session.held:
-                backend.mouse_up(button)
-            session.held.clear()
+            stop_scrolling(session)
+            await release_held(session)
+            await end_windows(session)
             await session.websocket.send_json({"type": "auth", "ok": False})
             await send_config(session)
         return {"ok": True}
@@ -233,9 +433,9 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
             # Whoever lost control can no longer release a button it was holding.
             for other in list(session_mgr.sessions.values()):
                 if other.id != sid:
-                    for button in other.held:
-                        backend.mouse_up(button)
-                    other.held.clear()
+                    stop_scrolling(other)
+                    await release_held(other)
+                    await end_windows(other, LOST_CONTROL)
         if not ok:
             raise HTTPException(status_code=404, detail="paired client not found")
         for session in list(session_mgr.sessions.values()):
@@ -296,8 +496,11 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
         finally:
             ping_task.cancel()
             asking.pop(session.id, None)
-            for button in session.held:
-                backend.mouse_up(button)
+            # In its own task: this handler may itself be cancelled while it cleans up,
+            # and the capture must stop and a held finger be lifted all the same.
+            closing = asyncio.create_task(let_go(session))
+            cleanups.add(closing)
+            closing.add_done_callback(cleanups.discard)
             promoted = await session_mgr.remove(session.id)
             if promoted:
                 await send_config(promoted)
@@ -310,9 +513,9 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
             if hello.device_id:
                 stale = await session_mgr.take_over(session.id, hello.device_id)
                 if stale:
-                    for button in stale.held:
-                        backend.mouse_up(button)
-                    stale.held.clear()
+                    stop_scrolling(stale)
+                    await release_held(stale)
+                    await end_windows(stale)
                     await send_config(session)
         elif msg_type == "touch":
             touch = TouchMessage(**data)
@@ -320,13 +523,15 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
                 return
             if not session_mgr.is_active(session.id):
                 return
+            stop_scrolling(session)
             if touch.mode == Mode.touchpad:
                 dx = clamp_delta(touch.dx or 0.0)
                 dy = clamp_delta(touch.dy or 0.0)
                 backend.move_relative(dx * sensitivity, dy * sensitivity)
                 log_event(f"[touchpad] sid={session.id[:8]} dx={dx:.2f} dy={dy:.2f}")
             else:
-                # Touchscreen absolute mapping
+                # Touchscreen absolute mapping; real touches in screen mode
+                mouse = pointer_for(session)
                 if touch.x is not None and touch.y is not None:
                     ux = min(max(touch.x, 0.0), 1.0)
                     uy = min(max(touch.y, 0.0), 1.0)
@@ -335,14 +540,14 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
                     else:
                         abs_x = ux * host_screen.width
                         abs_y = uy * host_screen.height
-                    backend.move_absolute(abs_x, abs_y)
+                    mouse.move_absolute(abs_x, abs_y)
                     log_event(f"[touchscreen] sid={session.id[:8]} x={abs_x:.1f} y={abs_y:.1f}")
                 if touch.action == "down":
-                    backend.mouse_down("left")
+                    mouse.mouse_down("left")
                     session.held.add("left")
                     log_event(f"[mouse] down left sid={session.id[:8]}")
                 elif touch.action == "up":
-                    backend.mouse_up("left")
+                    mouse.mouse_up("left")
                     session.held.discard("left")
                     log_event(f"[mouse] up left sid={session.id[:8]}")
         elif msg_type == "buttons":
@@ -351,16 +556,20 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
                 return
             if not session_mgr.is_active(session.id):
                 return
+            stop_scrolling(session)
+            # Trascina's left button is the touchscreen's own: a real touch in screen mode,
+            # so release_held lifts it on the same pointer. Clicks stay on the mouse.
+            pressed = pointer_for(session) if btn.button == "left" else backend
             if btn.action == "click":
                 backend.click(btn.button)
                 session.held.discard(btn.button)
                 log_event(f"[click] {btn.button} sid={session.id[:8]}")
             elif btn.action == "down":
-                backend.mouse_down(btn.button)
+                pressed.mouse_down(btn.button)
                 session.held.add(btn.button)
                 log_event(f"[mouse] down {btn.button} sid={session.id[:8]}")
             elif btn.action == "up":
-                backend.mouse_up(btn.button)
+                pressed.mouse_up(btn.button)
                 session.held.discard(btn.button)
                 log_event(f"[mouse] up {btn.button} sid={session.id[:8]}")
         elif msg_type == "scroll":
@@ -369,8 +578,36 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
                 return
             if not session_mgr.is_active(session.id):
                 return
-            backend.scroll(scroll.dx, scroll.dy)
+            safely(stop_momentum, session)
+            timer, session.scroll_timer = session.scroll_timer, None
+            if timer is not None:
+                timer.cancel()
+            try:
+                # The first scroll after a pause begins a trackpad gesture; the rest change it.
+                backend.scroll_phase(scroll.dx, scroll.dy, "began" if timer is None else "changed")
+            finally:  # even refused, the phase may be open: a pause or letting go still ends it
+                session.scroll_timer = asyncio.get_running_loop().call_later(
+                    inertia.SCROLL_GAP, stop_scrolling, session)  # fingers lifted with no scroll_end
             log_event(f"[scroll] dx={scroll.dx:.2f} dy={scroll.dy:.2f} sid={session.id[:8]}")
+        elif msg_type == "scroll_end":
+            end = ScrollEndMessage(**data)
+            if settings.require_token and not session.paired:
+                return
+            if not session_mgr.is_active(session.id):
+                return
+            safely(end_fingers, session)
+            if session.momentum is None:
+                session.momentum = inertia.Momentum(backend.scroll_phase, on_error=scroll_failed)
+            moving = session.momentum.start(end.vx, end.vy)
+            log_event(f"[scroll] end vx={end.vx:.0f} vy={end.vy:.0f} momentum={moving} sid={session.id[:8]}")
+        elif msg_type == "scroll_stop":
+            ScrollStopMessage(**data)
+            if settings.require_token and not session.paired:
+                return
+            if not session_mgr.is_active(session.id):
+                return
+            stop_momentum(session)
+            log_event(f"[scroll] stop sid={session.id[:8]}")
         elif msg_type == "remember":
             # Only after proving knowledge of the code, and once per connection.
             if settings.require_token and session.paired and not session.key_id:
@@ -425,6 +662,49 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
                 task = asyncio.create_task(answer_widget(websocket, req, name, data.get("args")))
                 running.add(task)
                 task.add_done_callback(running.discard)
+        elif msg_type in WINDOW_MESSAGES:
+            if settings.require_token and not session.paired:
+                return
+            if not session_mgr.is_active(session.id):
+                return
+            log_event(f"[window] {msg_type}")  # never titles nor typed text
+            if msg_type == "win_input":
+                stop_scrolling(session)  # a touch in the screen view stops the Mouse page's scroll
+            try:
+                await handle_window(msg_type, data, session, websocket)
+            except ValidationError:
+                return
+            except Exception as exc:  # Quartz or AX failed: the socket stays up
+                log_event(f"[window] {msg_type} failed: {type(exc).__name__}")
+                try:
+                    await websocket.send_json({"type": "win_error", "text": HOST_ERROR})
+                except Exception:
+                    pass
+        elif msg_type == "screen":
+            if settings.require_token and not session.paired:
+                return
+            if not session_mgr.is_active(session.id):
+                return
+            stop_scrolling(session)  # the Touchscreen tab or the screen view: the scroll is left behind
+            try:
+                screen = ScreenMode(**data)
+            except ValidationError:
+                return
+            log_event(f"[screen] {'on' if screen.on else 'off'}")
+            if not screen.on:
+                await leave_screen(session)
+                return
+            if not session.screen_on:
+                # A button held on the mouse is released there: its up would go to the touches.
+                await release_held(session)
+            session.screen_on = True
+            await asyncio.to_thread(tablet.enter)
+            if not any(s.screen_on for s in session_mgr.sessions.values()):
+                await asyncio.to_thread(tablet.leave)  # left screen mode while tablet mode came on
+            await websocket.send_json({  # "on" false: control went away meanwhile
+                "type": "screen", "on": session.screen_on, "enabled": windows_on(),
+                "permitted": await asyncio.to_thread(host.permitted),
+                "available": host.has_screen(), "touch": touch_pointer is not None})
         elif msg_type == "pong":
             pong = PongMessage(**data)
             rtt = time.time() - pong.t0
@@ -433,6 +713,78 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
             # ignore unknown
             if settings.debug:
                 print(f"Unknown message: {data}")
+
+    async def handle_window(msg_type: str, data: dict, session, websocket: WebSocket):
+        if not windows_on():
+            if msg_type == "win_list":
+                await websocket.send_json({"type": "win_list", "windows": [], "enabled": False,
+                                           "permitted": await asyncio.to_thread(host.permitted),
+                                           "supported": host.supported()})
+            return
+        if msg_type == "win_list":
+            msg = WinList(**data)
+            await stop_thumbs(session)  # a new list: the thumbnails of the old one are not wanted
+            permitted = await asyncio.to_thread(host.permitted)
+            windows = await asyncio.to_thread(host.list) if permitted else []
+            await websocket.send_json({
+                "type": "win_list",
+                "windows": [{"id": w.id, "app": w.app, "title": w.label()} for w in windows],
+                "enabled": True, "permitted": permitted, "supported": host.supported()})
+            # still allowed after the awaits: control or the switch may have gone meanwhile
+            if msg.thumbs > 0 and windows and session_mgr.is_active(session.id) and windows_on():
+                session.thumbs_task = asyncio.create_task(
+                    send_thumbs([w.id for w in windows], msg.thumbs, websocket.send_bytes))
+        elif msg_type == "win_tabs":
+            msg = WinTabs(**data)
+            if not msg.ids:  # screen off or page left: thumbnails and watcher both stop
+                await stop_thumbs(session)
+                await stop_watcher(session)
+                return
+            if session.watch_task is None or session.watch_task.done():  # none yet, or its socket failed
+                session.watcher = TabWatcher(host, websocket.send_json, log=log_event)
+                session.watch_task = asyncio.create_task(session.watcher.run())
+            session.watcher.set_tabs(msg.ids, msg.active)
+        elif msg_type == "win_open":
+            msg = WinOpen(**data)
+            await stop_thumbs(session)
+            if msg.id == SCREEN_ID:
+                # The main screen: only in screen mode, and never in the list.
+                allowed = session.screen_on and host.has_screen()
+            else:
+                # Only a window the computer lists right now, even after the page was reloaded.
+                allowed = msg.id in {w.id for w in await asyncio.to_thread(host.list)}
+            if not allowed:
+                await websocket.send_json({"type": "win_error", "text": GONE})
+                return
+            # A new window starts with a fresh input: a button held on the old one is released.
+            old_input, old_task = session.win_input, session.win_task
+            mouse = pointer_for(session) if msg.id == SCREEN_ID else backend
+            session.win_input = WindowInput(host, mouse, websocket.send_json)
+            session.win_task = asyncio.create_task(session.win_input.run())
+            await stop_input(old_input, old_task)
+            if not session_mgr.is_active(session.id) or not windows_on():
+                await close_window(session)  # control or the switch went away meanwhile
+                return
+            if session.stream is None:
+                session.stream = WindowStream(host, websocket.send_bytes, websocket.send_json,
+                                              on_gone=lambda: window_gone(session), log=log_event)
+            await session.stream.open(msg.id, msg.maxw)
+        elif msg_type == "win_close":
+            await close_window(session)
+        elif session.stream is None:
+            return  # nothing open: view, size, ack and input have nowhere to go
+        elif msg_type == "win_view":
+            msg = WinView(**data)
+            session.stream.set_view(View(msg.x, msg.y, msg.w, msg.h), msg.s)
+        elif msg_type == "win_size":
+            session.stream.set_size(WinSize(**data).maxw)
+        elif msg_type == "win_ack":
+            session.stream.ack(WinAck(**data).n)
+        elif msg_type == "win_input":
+            msg = WinInput(**data)
+            if session.stream.win_id is not None and session.win_input is not None:
+                session.win_input.submit(session.stream.win_id, msg)
+                session.stream.poke()  # the window will likely change: look again soon
 
     async def reply_widget(websocket: WebSocket, req, answer: dict):
         try:

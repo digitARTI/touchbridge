@@ -10,16 +10,16 @@ const press = (page, name) => page.keys.find((k) => k.getAttribute('data-action'
 
 test('only the page on screen is readable', () => {
   const page = ready();
-  const hidden = () => [0, 1, 2, 3].map((n) => attr(page, `slide-${n}`, 'aria-hidden'));
-  assert.deepStrictEqual(hidden(), ['false', 'true', 'true', 'true']);
+  const hidden = () => [0, 1, 2, 3, 4].map((n) => attr(page, `slide-${n}`, 'aria-hidden'));
+  assert.deepStrictEqual(hidden(), ['false', 'true', 'true', 'true', 'true']);
   page.dots[1].onclick();
-  assert.deepStrictEqual(hidden(), ['true', 'false', 'true', 'true']);
+  assert.deepStrictEqual(hidden(), ['true', 'false', 'true', 'true', 'true']);
 });
 
 test('the page selector says which page is open', () => {
   const page = ready();
   page.dots[2].onclick();
-  assert.deepStrictEqual(page.dots.map((d) => d.getAttribute('aria-current')), [undefined, undefined, 'page', undefined]);
+  assert.deepStrictEqual(page.dots.map((d) => d.getAttribute('aria-current')), [undefined, undefined, 'page', undefined, undefined]);
 });
 
 test('drag, mute and mode say whether they are on', () => {

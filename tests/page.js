@@ -10,6 +10,7 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
   const listeners = {};
   const elements = {};
   let clock = 1000;
+  let eventMs = 40; // how long each fake touch event takes
 
   const element = (attrs = {}) => {
     const classes = new Set();
@@ -36,6 +37,7 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
     static CLOSED = 3;
     constructor(url) { this.url = url; this.readyState = 1; this.sent = []; sockets.push(this); }
     send(raw) { this.sent.push(JSON.parse(raw)); }
+    receive(data) { this.onmessage({ data }); }
     drop() { this.readyState = 3; this.onclose(); }
   }
   class XMLHttpRequest {
@@ -45,7 +47,7 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
   }
 
   const buttons = ['left', 'right'].map((b) => element({ 'data-btn': b }));
-  const dots = [0, 1, 2, 3].map((n) => element({ 'data-page': String(n) }));
+  const dots = [0, 1, 2, 3, 4].map((n) => element({ 'data-page': String(n) }));
   const keys = ['previous', 'play_pause', 'lock', 'mic'].map((a) => element({ 'data-action': a }));
   const document = {
     hidden: false,
@@ -54,9 +56,39 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
     addEventListener: (type, fn) => { listeners[type] = fn; },
     createElement: () => element(),
   };
+  // The Finestre page stands in as a recorder: windows.js has its own tests.
+  const win = { calls: [] };
+  ['start', 'show', 'message', 'frame', 'drop', 'active'].forEach((name) => {
+    win[name] = (arg) => { win.calls.push([name, typeof arg === 'function' ? 'send' : arg]); };
+  });
+  // The Touchscreen's screen, with the contract of windows.js: open sends win_open 0,
+  // close sends win_close, a loss closes it first and then calls onLost.
+  let winSend = null;
+  const start = win.start;
+  win.start = (fn) => { winSend = fn; start(fn); };
+  win.screenOpts = null;
+  const closeScreen = () => {
+    const opts = win.screenOpts;
+    if (!opts) return null;
+    win.screenOpts = null;
+    win.calls.push(['screen.close']);
+    winSend({ type: 'win_close' });
+    return opts;
+  };
+  const loseScreen = (text) => { const opts = closeScreen(); if (opts) opts.onLost(text); };
+  win.screen = {
+    open: (box, opts) => { win.calls.push(['screen.open', box, opts.touch]); win.screenOpts = opts; winSend({ type: 'win_open', id: 0 }); },
+    close: closeScreen,
+    active: () => !!win.screenOpts,
+  };
+  const record = { show: win.show, message: win.message, drop: win.drop, active: win.active };
+  win.show = (on) => { record.show(on); if (on) closeScreen(); };
+  win.message = (data) => { record.message(data); if (data.type === 'win_closed') loseScreen(data.text); };
+  win.drop = () => { record.drop(); loseScreen(''); };
+  win.active = (on) => { record.active(on); if (!on) loseScreen('Un altro dispositivo ha il controllo'); };
   const context = {
     document, WebSocket, XMLHttpRequest,
-    window: { location: { search, pathname: '/' }, innerWidth: 768, innerHeight: 960, localStorage, history },
+    window: { location: { search, pathname: '/' }, innerWidth: 768, innerHeight: 960, localStorage, history, TBWin: win },
     location: { host: 'mac:8000' }, navigator: { userAgent: 'test' },
     Date: { now: () => clock },
     setTimeout: (fn) => timers.push(fn), clearTimeout: (id) => { if (id) timers[id - 1] = null; },
@@ -70,10 +102,10 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
     const list = points.map(([x, y]) => ({ clientX: x, clientY: y }));
     const gone = (changed || points).map(([x, y]) => ({ clientX: x, clientY: y }));
     el('touch-area').handlers[type]({ preventDefault() {}, touches: elsewhere.concat(list), targetTouches: list, changedTouches: gone });
-    clock += 40;
+    clock += eventMs;
   };
   return {
-    el, sockets, socket, posts, listeners, buttons, dots, keys,
+    el, sockets, socket, posts, listeners, buttons, dots, keys, win,
     restFingerElsewhere: () => elsewhere.push({ clientX: 5, clientY: 5 }),
     touch: (id, type, ...xs) => el(id).handlers[type] && el(id).handlers[type]({
       preventDefault() {}, touches: xs.map((x) => ({ clientX: x, clientY: 100 })), targetTouches: [], changedTouches: [],
@@ -90,6 +122,7 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
       fire(last, to, 100 + dy, true);
     },
     wait: (ms) => { clock += ms; },
+    eventsTake: (ms) => { eventMs = ms; },
     runTimers: () => timers.splice(0).forEach((fn) => fn && fn()),
     sent: () => socket().sent.splice(0).filter((m) => !['hello', 'auth', 'remember'].includes(m.type)).map(({ ts, ...rest }) => rest),
     config: (extra) => socket().onmessage({ data: JSON.stringify({
@@ -100,6 +133,7 @@ function load(search = '?token=ABC', localStorage = undefined, history = undefin
     move: (...points) => touchEvent('touchmove', points),
     up: (point, remaining = []) => touchEvent('touchend', remaining, [point]),
     shown: (id) => !el(id).classList.contains('hidden'),
+    setHidden: (hidden) => { document.hidden = hidden; },
   };
 }
 

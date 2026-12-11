@@ -21,12 +21,18 @@ class InputBackend(ABC):
         ...
 
     @abstractmethod
-    def click(self, button: str = "left"):
+    def click(self, button: str = "left", clicks: Optional[int] = None):
+        """clicks: 1 or 2 to say which click of a double click this is; None lets the backend guess."""
         ...
 
     @abstractmethod
     def scroll(self, dx: float, dy: float):
         ...
+
+    def scroll_phase(self, dx: float, dy: float, phase: str):
+        """A scroll with the trackpad's phase: began, changed, ended, momentum_begin, momentum
+        or momentum_end. Only the Mac knows phases: everywhere else it is a plain scroll."""
+        self.scroll(dx, dy)
 
 
 class NoOpBackend(InputBackend):
@@ -42,7 +48,7 @@ class NoOpBackend(InputBackend):
     def mouse_up(self, button: str = "left"):
         pass
 
-    def click(self, button: str = "left"):
+    def click(self, button: str = "left", clicks: Optional[int] = None):
         pass
 
     def scroll(self, dx: float, dy: float):

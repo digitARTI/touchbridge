@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 STATIC = Path(__file__).resolve().parent.parent / "touchbridge" / "app" / "static"
-SCRIPTS = ["client.js"] + sorted(p.name for p in STATIC.glob("widgets*.js"))
+SCRIPTS = ["client.js", "wintabs.js", "windows.js"] + sorted(p.name for p in STATIC.glob("widgets*.js"))
 
 
 class Ios9CompatTest(unittest.TestCase):
@@ -16,10 +16,17 @@ class Ios9CompatTest(unittest.TestCase):
     def test_every_class_used_by_the_control_page_is_styled(self):
         css = (STATIC / "style.css").read_text(encoding="utf-8")
         used = set()
+        patterns = (
+            r'class(?:Name)?\s*=\s*["\']([^"\'+]+)["\']',            # class="a b", el.className = 'a'
+            r'\bmake\(\s*["\'][\w-]+["\']\s*,\s*["\']([^"\'+]+)["\']',  # make('div', 'a b')
+            r'classList\.(?:add|toggle)\(\s*["\']([^"\'+]+)["\']',     # el.classList.add('a')
+        )
         for name in ["index.html"] + SCRIPTS:
-            for value in re.findall(r'class(?:Name)?\s*=\s*["\']([^"\'+]+)["\']', (STATIC / name).read_text(encoding="utf-8")):
-                used.update(value.split())
-        used.discard("dot-")
+            text = (STATIC / name).read_text(encoding="utf-8")
+            for pattern in patterns:
+                for value in re.findall(pattern, text):
+                    used.update(value.split())
+        used = {c for c in used if not c.endswith("-")}  # 'dot-' + state: a prefix, not a class
         self.assertEqual(sorted(c for c in used if not re.search(r"\." + re.escape(c) + r"(?![\w-])", css)), [])
 
     def test_legacy_scripts_stay_es5(self):

@@ -27,12 +27,19 @@
   var keyMute = qs('#key-mute');
   var micLabel = qs('#mic-label');
   var keysMsg = qs('#keys-msg');
+  var mouseBody = qs('#mouse-body');
 
   var TAP_SLOP = 10;    // px a finger may wobble and still count as a tap
   var TAP_MS = 250;
   var PRESS_DELAY = 80; // lets a second finger arrive before a touchscreen press
-  var PAGES = ['Mouse', 'Tasti', 'Widget', 'Dashboard'];
+  var PAGES = ['Mouse', 'Tasti', 'Widget', 'Dashboard', 'Finestre'];
+  var SCREEN_OFF = 'Accendi «Vedere il computer» nel pannello admin per vedere lo schermo';
+  var SCREEN_DENIED = 'Consenti Registrazione schermo al Terminale per vedere lo schermo';
+  var SWITCHED_OFF = 'Finestre spente dal computer'; // the server's win_closed texts
+  var GONE = 'La finestra non è più disponibile'; // the capture failed, e.g. no permission
+  var SCREEN_GONE = 'Lo schermo non è più disponibile';
   var widgets = window.TB; // the catalogue and Dashboard, from widgets*.js
+  var windows = window.TBWin; // the Finestre page, from windows.js
 
   var deviceId = 'd' + Math.random().toString(36).slice(2);
   var ws;
@@ -43,6 +50,11 @@
   var gesture = null;
   var pressTimer = null;
   var lastSend = 0;
+  var flingAt = 0; // when a scroll_end with speed last went out: a touch within FLING_MS stops it
+  var VELOCITY_WINDOW = 100; // ms of scroll moves the lift-off speed is read from
+  var VELOCITY_STALE = 80; // ms: fingers still this long before lifting leave no speed
+  var SAMPLE_MAX_MS = 34; // two frames: the first move after a rest is not read as lasting the whole rest
+  var FLING_MS = 3000;
   var calStep = 0;
   var calPoints = [];
   var calibrating = false;
@@ -51,6 +63,8 @@
   var settleTimer = null;
   var synced = false; // the computer's Dashboard was asked on this connection
   var lastAction = null;
+  var controlled = false; // this device has the control, from the last config
+  var screenAsked = false; // screen on was sent and not yet turned off
 
   // A key saved after the first pairing spares typing the code again.
   var storage = {
@@ -101,6 +115,7 @@
     synced = false;
     checkingKey = !!deviceKey;
     ws = new WebSocket('ws://' + location.host + '/ws' + (token && !deviceKey ? '?token=' + encodeURIComponent(token) : ''));
+    ws.binaryType = 'arraybuffer'; // the frames of a window
     ws.onopen = function() {
       pairStatus.textContent = '';
       if (deviceKey) send({ type: 'auth', key: deviceKey });
@@ -117,13 +132,19 @@
       resetDrag();
       cancelPress();
       gesture = null;
+      flingAt = 0;
+      controlled = screenAsked = false; // a new connection starts outside screen mode
       if (widgets) widgets.drop();
+      if (windows) windows.drop();
       setStatus('off', 'Scollegato');
       showOverlayText('Riconnessione...');
       pairStatus.textContent = 'Computer non raggiungibile, riprovo...';
       reconnectTimer = setTimeout(connect, 2000);
     };
-    ws.onmessage = function(ev) { handleMessage(ev.data); };
+    ws.onmessage = function(ev) {
+      if (typeof ev.data !== 'string') { if (windows) windows.frame(ev.data); return; }
+      handleMessage(ev.data);
+    };
   }
 
   function handleMessage(raw) {
@@ -150,6 +171,10 @@
       if (widgets) widgets.reply(data);
     } else if (data.type === 'state') {
       showState(data);
+    } else if (data.type === 'screen') {
+      onScreenReply(data);
+    } else if (data.type === 'win_list' || data.type === 'win_error' || data.type === 'win_closed' || data.type === 'win_mark') {
+      if (windows) windows.message(data);
     } else if (data.type === 'config') {
       clientId = data.client_id;
       if (widgets) widgets.config(!!data.widgets);
@@ -180,11 +205,19 @@
         pairError.textContent = 'Il codice è cambiato: scrivi quello nuovo';
       }
       if (data.active) {
+        var regained = !controlled;
+        controlled = true;
         setStatus('on', 'Collegato');
         if (page === 1) sendAction('refresh');
         if (widgets) widgets.show(page === 3);
+        if (windows) windows.active(true);
+        // The server left screen mode when the control went: ask again.
+        if (regained) screenAsked = false;
+        askScreen();
       } else {
+        controlled = false;
         resetDrag();
+        if (windows) windows.active(false);
         setStatus('warn', 'Un altro dispositivo ha il controllo');
       }
     }
@@ -242,6 +275,7 @@
   }
 
   function setMode(next) {
+    var was = mode;
     dropGesture();
     mode = next;
     setPressed(tabPad, mode === 'touchpad');
@@ -251,6 +285,59 @@
     setHidden(overlay, true);
     setHidden(pointerDot, true);
     msg.textContent = '';
+    if (was === 'touchscreen' && next !== 'touchscreen') leaveScreen();
+    if (was !== 'touchscreen' && next === 'touchscreen') askScreen();
+    // Tapped again on the plain surface (a hint, a lost screen): ask once more.
+    if (was === 'touchscreen' && next === 'touchscreen' && !screenShown()) askScreen(true);
+  }
+
+  // ---- the computer's screen under the Touchscreen ----
+
+  function screenFull() { return controlScreen.classList.contains('screen-full'); }
+
+  function screenShown() { return !!(windows && windows.screen && windows.screen.active()); }
+
+  // Screen mode on the server: real touches on Windows, and the screen if it can be seen.
+  // Asked again, the server is already in screen mode and keeps what is held.
+  function askScreen(again) {
+    if ((screenAsked && !again) || mode !== 'touchscreen' || page !== 0 || !controlled || document.hidden) return;
+    if (send({ type: 'screen', on: true })) {
+      msg.textContent = '';
+      if (!screenAsked) resetDrag(); // the server releases held buttons when it enters screen mode
+      screenAsked = true;
+    }
+  }
+
+  function onScreenReply(data) {
+    // A late answer: the mode, the page or the control went meanwhile.
+    if (!data.on || !screenAsked || mode !== 'touchscreen' || page !== 0 || !controlled) return;
+    if (!windows || !windows.screen || windows.screen.active()) return;
+    if (!data.available) return; // no capture here: the plain Touchscreen
+    if (!data.enabled) { msg.textContent = SCREEN_OFF; return; }
+    if (!data.permitted) { msg.textContent = SCREEN_DENIED; return; }
+    dropGesture();
+    if (calibrating) { calibrating = false; setHidden(overlay, true); }
+    msg.textContent = '';
+    controlScreen.classList.add('screen-full'); // first, so the view measures the whole page
+    windows.screen.open(mouseBody, {
+      touch: !!data.touch,
+      onExit: function() { setMode('touchpad'); },
+      onLost: screenLost
+    });
+  }
+
+  // The view went (switch off, control, socket): back to the plain surface, still in screen mode.
+  function screenLost(text) {
+    controlScreen.classList.remove('screen-full');
+    msg.textContent = text === SWITCHED_OFF ? SCREEN_OFF : text === GONE ? SCREEN_GONE : (text || '');
+  }
+
+  // Out of the Touchscreen: no stream, and the server leaves screen mode.
+  function leaveScreen() {
+    controlScreen.classList.remove('screen-full');
+    if (windows && windows.screen) windows.screen.close();
+    if (screenAsked) send({ type: 'screen', on: false });
+    screenAsked = false;
   }
 
   // ---- gestures ----
@@ -286,6 +373,10 @@
     ev.preventDefault();
     if (calibrating) return;
     var p = point(ev.targetTouches[0]);
+    if (flingAt) {
+      if (Date.now() - flingAt < FLING_MS) send({ type: 'scroll_stop', ts: now() });
+      flingAt = 0;
+    }
     if (!gesture) {
       gesture = { start: p, last: p, at: Date.now(), moved: false, multi: false, pressed: false };
       spawnRipple(p);
@@ -294,6 +385,7 @@
       cancelPress();
       release();
       gesture.pressed = false;
+      if (!gesture.multi) { gesture.samples = []; gesture.scrollAt = Date.now(); gesture.scrolled = false; }
       gesture.multi = true;
       gesture.last = p;
     } else if (mode === 'touchscreen') {
@@ -314,6 +406,7 @@
       // After a scroll, a finger left on the pad must not move the cursor.
       if (ev.targetTouches.length < 2) return;
       send({ type: 'scroll', dx: dx, dy: dy, ts: now() });
+      noteScroll(dx, dy);
     } else if (mode === 'touchpad') {
       if (!gesture.moved) return;
       send({ type: 'touch', mode: mode, dx: dx, dy: dy, ts: now() });
@@ -338,14 +431,44 @@
         sendButton('left', 'click');
       }
     }
+    if (gesture.multi) endScroll(true);
     cancelPress();
     gesture = null;
+  }
+
+  // Keep the last 100 ms of sent scroll deltas, to read the speed when the fingers lift.
+  function noteScroll(dx, dy) {
+    var t = Date.now();
+    var samples = gesture.samples;
+    samples.push({ t: t, dt: Math.min(t - gesture.scrollAt, SAMPLE_MAX_MS), dx: dx, dy: dy });
+    while (samples.length > 1 && samples[0].t < t - VELOCITY_WINDOW) samples.shift();
+    gesture.scrollAt = t;
+    gesture.scrolled = true;
+  }
+
+  // Close a scroll that sent something. With fling, the speed goes along (px/s); without, 0.
+  function endScroll(fling) {
+    if (!gesture.scrolled) return;
+    var vx = 0, vy = 0;
+    var samples = gesture.samples;
+    if (fling && Date.now() - gesture.scrollAt <= VELOCITY_STALE) {
+      var ms = 0, sx = 0, sy = 0;
+      for (var i = 0; i < samples.length; i++) {
+        if (samples[i].t < gesture.scrollAt - VELOCITY_WINDOW) continue;
+        ms += samples[i].dt; sx += samples[i].dx; sy += samples[i].dy;
+      }
+      if (ms > 0) { vx = sx * 1000 / ms; vy = sy * 1000 / ms; }
+    }
+    send({ type: 'scroll_end', vx: vx, vy: vy, ts: now() });
+    if (vx || vy) flingAt = Date.now();
+    gesture.scrolled = false;
   }
 
   // Forget the current touch, releasing whatever it had pressed.
   function dropGesture() {
     cancelPress();
     release();
+    if (gesture && gesture.multi) endScroll(false);
     gesture = null;
   }
 
@@ -466,10 +589,14 @@
       dropGesture();
       if (dragLock) toggleDrag();
       if (calibrating) { calibrating = false; setHidden(overlay, true); }
+      if (mode === 'touchscreen') leaveScreen();
     }
     if (next === 1 && page !== 1) sendAction('refresh');
+    var back = page !== 0 && next === 0;
     page = next;
+    if (back) askScreen();
     if (widgets) widgets.show(page === 3);
+    if (windows) windows.show(page === 4);
     pageName.textContent = PAGES[page];
     Array.prototype.forEach.call(dots, function(dot, n) {
       dot.classList.toggle('is-on', n === page);
@@ -494,7 +621,7 @@
   }
 
   function swipeMove(ev) {
-    var scrolls = page >= 2; // Widget and Dashboard are long lists
+    var scrolls = page === 2 || page === 3; // Widget and Dashboard are long lists
     if (!scrolls) ev.preventDefault();
     if (!swipe) return;
     var dx = ev.touches[0].clientX - swipe.x;
@@ -529,7 +656,7 @@
     goTo(page);
   }
 
-  // On the mouse page only the bar swipes: the surface below belongs to the cursor.
+  // On Mouse and Finestre only the bar swipes: the surface below belongs to the computer.
   function watchSwipes(el, allowed) {
     el.addEventListener('touchstart', function(ev) { if (allowed()) swipeStart(ev); }, false);
     el.addEventListener('touchmove', function(ev) { if (allowed()) swipeMove(ev); }, false);
@@ -545,8 +672,8 @@
   touchArea.addEventListener('touchcancel', dropGesture, false);
 
   Array.prototype.forEach.call(document.querySelectorAll('[data-action]'), wireKey);
-  watchSwipes(controlBar, function() { return true; });
-  watchSwipes(pages, function() { return page !== 0; });
+  watchSwipes(controlBar, function() { return !screenFull(); }); // hidden, but never under the screen
+  watchSwipes(pages, function() { return page !== 0 && page !== 4; });
   Array.prototype.forEach.call(dots, function(dot) {
     dot.onclick = function() { goTo(Number(dot.getAttribute('data-page'))); };
   });
@@ -565,11 +692,15 @@
   });
 
   // A sleeping iPad drops the socket: reconnect as soon as it is visible again.
+  // A hidden page stops the window: nobody is looking at it.
   document.addEventListener('visibilitychange', function() {
+    if (windows) windows.show(!document.hidden && page === 4);
+    if (document.hidden) { if (mode === 'touchscreen') leaveScreen(); } else askScreen();
     if (!document.hidden && ws.readyState === WebSocket.CLOSED) connect();
   });
 
   if (widgets) widgets.start(send);
+  if (windows) windows.start(send);
   setMode('touchpad');
   resetDrag();
   setPressed(keyMute, false);

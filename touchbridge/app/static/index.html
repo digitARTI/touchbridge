@@ -31,24 +31,25 @@
         <span id="conn-text" aria-live="polite">Scollegato</span>
       </div>
       <div class="pager">
-        <div id="page-name" class="page-name" aria-live="polite">Mouse</div>
-        <div class="page-dots">
-          <button data-page="0" class="page-dot is-on" aria-label="Mouse"></button>
-          <button data-page="1" class="page-dot" aria-label="Tasti"></button>
-          <button data-page="2" class="page-dot" aria-label="Widget"></button>
-          <button data-page="3" class="page-dot" aria-label="Dashboard"></button>
-        </div>
+        <div id="page-name" class="page-name sr-only" aria-live="polite">Mouse</div>
+        <nav class="page-bar">
+          <button data-page="0" class="page-btn is-on" aria-label="Mouse"><span class="icon page-icon" aria-hidden="true">🖱</span><span class="page-label" aria-hidden="true">Mouse</span></button>
+          <button data-page="1" class="page-btn" aria-label="Tasti"><span class="icon page-icon" aria-hidden="true">⌨️</span><span class="page-label" aria-hidden="true">Tasti</span></button>
+          <button data-page="2" class="page-btn" aria-label="Widget"><span class="icon page-icon" aria-hidden="true">✨</span><span class="page-label" aria-hidden="true">Widget</span></button>
+          <button data-page="3" class="page-btn" aria-label="Dashboard"><span class="icon page-icon" aria-hidden="true">📊</span><span class="page-label" aria-hidden="true">Dashboard</span></button>
+          <button data-page="4" class="page-btn" aria-label="Finestre"><span class="icon page-icon" aria-hidden="true">🗂</span><span class="page-label" aria-hidden="true">Finestre</span></button>
+        </nav>
       </div>
       <div id="mode-tabs" class="tabs">
-        <button id="tab-touchpad" class="tab is-on">Touchpad</button>
-        <button id="tab-touchscreen" class="tab">Touchscreen</button>
+        <button id="tab-touchpad" class="tab mode-tab is-on" aria-label="Touchpad" title="Touchpad"><svg class="icon mode-icon" aria-hidden="true" focusable="false" viewBox="0 0 28 24" width="28" height="24"><rect x="3" y="3" width="22" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><line x1="14" y1="15" x2="14" y2="21" stroke="currentColor" stroke-width="2"/><line x1="3" y1="15" x2="25" y2="15" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="9" r="2.2" fill="currentColor"/></svg></button>
+        <button id="tab-touchscreen" class="tab mode-tab" aria-label="Touchscreen" title="Touchscreen"><svg class="icon mode-icon" aria-hidden="true" focusable="false" viewBox="0 0 28 24" width="28" height="24"><rect x="2" y="2" width="24" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><line x1="10" y1="22" x2="18" y2="22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><line x1="14" y1="18" x2="14" y2="22" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="9" r="2.2" fill="currentColor"/><circle cx="17" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="1.5" opacity="0.6"/></svg></button>
       </div>
     </header>
 
     <div id="pages" class="pages">
       <div id="track" class="track">
         <section id="slide-0" class="slide">
-        <div class="control-body">
+        <div id="mouse-body" class="control-body">
           <div id="touch-area" class="pad-surface">
             <div class="pad-grid"></div>
             <div id="pointer-dot" class="pointer-dot hidden"></div>
@@ -104,6 +105,7 @@
             <div id="dash-cards" class="cards"></div>
           </div>
         </section>
+        <section id="slide-4" class="slide win-page"></section>
       </div>
     </div>
   </section>
@@ -115,6 +117,8 @@
   <script src="/static/widgets-tempo.js"></script>
   <script src="/static/widgets-mondo.js"></script>
   <script src="/static/widgets-svago.js"></script>
+  <script src="/static/wintabs.js"></script>
+  <script src="/static/windows.js"></script>
   <script src="/static/client.js"></script>
 </body>
 </html>

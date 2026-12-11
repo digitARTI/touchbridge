@@ -66,6 +66,7 @@ for (const mode of ['touchpad', 'touchscreen']) {
   test(`two fingers scroll in ${mode} mode, with no click or cursor move`, () => {
     const page = ready();
     page.el(`tab-${mode}`).onclick();
+    page.sent(); // the touchscreen asks for the screen first
     page.down([50, 50]);
     page.down([50, 50], [70, 50]);
     page.move([50, 65], [70, 65]);
@@ -73,13 +74,14 @@ for (const mode of ['touchpad', 'touchscreen']) {
     page.move([20, 20]);
     page.up([20, 20]);
     page.runTimers();
-    assert.deepStrictEqual(page.sent(), [{ type: 'scroll', dx: 0, dy: 15 }]);
+    assert.deepStrictEqual(page.sent(), [{ type: 'scroll', dx: 0, dy: 15 }, { type: 'scroll_end', vx: 0, vy: 0 }]); // each fake event takes 40 ms: the lift comes 120 ms after the scroll, past the 80 ms that still fling
   });
 }
 
 test('a touchscreen tap presses and releases where touched', () => {
   const page = ready();
   page.el('tab-touchscreen').onclick();
+  page.sent();
   page.down([50, 25]);
   page.up([50, 25]);
   assert.deepStrictEqual(page.sent().map((m) => [m.action, m.x, m.y]), [['down', 0.5, 0.25], ['up', null, null]]);
@@ -93,6 +95,6 @@ for (const [name, button] of [['changing tab', 'tab-touchpad'], ['starting calib
     page.runTimers();
     page.sent();
     page.el(button).onclick();
-    assert.deepStrictEqual(page.sent().map((m) => m.action), ['up']);
+    assert.deepStrictEqual(page.sent().filter((m) => m.type !== 'screen').map((m) => m.action), ['up']);
   });
 }

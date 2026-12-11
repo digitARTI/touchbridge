@@ -3,7 +3,7 @@ import hmac
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 from asyncio import Lock
 
 from fastapi import WebSocket
@@ -39,6 +39,15 @@ class ClientSession:
     device_id: Optional[str] = None  # stays the same when a page reconnects
     key_id: Optional[str] = None  # remembered device, if any
     held: set = field(default_factory=set)  # mouse buttons currently pressed
+    screen_on: bool = False  # in the Touchscreen with the computer's screen and real touches
+    stream: Optional[Any] = None  # WindowStream of the open Finestre window, if any
+    win_input: Optional[Any] = None  # WindowInput for that window
+    win_task: Optional[Any] = None  # asyncio task running win_input
+    watcher: Optional[Any] = None  # TabWatcher of the device's tabs, if any
+    watch_task: Optional[Any] = None  # asyncio task running the watcher
+    thumbs_task: Optional[Any] = None  # asyncio task sending the thumbnails of a list
+    scroll_timer: Optional[Any] = None  # ends the fingers' scroll after a pause; None: not scrolling
+    momentum: Optional[Any] = None  # the scroll that goes on after a flick, made on the first one
     connected_at: float = field(default_factory=time.time)
     last_seen: float = field(default_factory=time.time)
     rtt: RTTStats = field(default_factory=RTTStats)

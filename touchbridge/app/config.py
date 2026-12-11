@@ -24,6 +24,7 @@ class Settings:
     pairing_code_length: int = 6
     devices_file: Optional[Path] = None  # where remembered devices are saved
     dashboard_file: Optional[Path] = None  # where the Dashboard is saved
+    settings_file: Optional[Path] = None  # where switches such as Finestre are saved
 
     def pairing_required(self) -> bool:
         return self.require_token and not self.insecure_open
@@ -59,4 +60,5 @@ def parse_args(argv: Optional[list] = None) -> Settings:
         pairing_code_length=args.pair_length,
         devices_file=Path.home() / ".touchbridge" / "devices.json",
         dashboard_file=Path.home() / ".touchbridge" / "dashboard.json",
+        settings_file=Path.home() / ".touchbridge" / "settings.json",
     )

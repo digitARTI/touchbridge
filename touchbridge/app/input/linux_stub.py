@@ -1,3 +1,5 @@
+from typing import Optional
+
 from .base import InputBackend
 
 
@@ -17,7 +19,7 @@ class LinuxBackend(InputBackend):
     def mouse_up(self, button: str = "left"):
         pass
 
-    def click(self, button: str = "left"):
+    def click(self, button: str = "left", clicks: Optional[int] = None):
         pass
 
     def scroll(self, dx: float, dy: float):

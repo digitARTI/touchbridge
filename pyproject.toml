@@ -19,6 +19,7 @@ dependencies = [
     "qrcode==7.4.2",
     "pyobjc-framework-Quartz==10.1; platform_system == \"Darwin\"",
     "pyobjc-framework-ApplicationServices==10.1; platform_system == \"Darwin\"",
+    "Pillow==10.4.0; platform_system == \"Windows\"",
 ]
 
 [project.scripts]
