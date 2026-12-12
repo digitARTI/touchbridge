@@ -1,4 +1,4 @@
-"""A WindowHost, a touch pointer and a tablet mode that record calls and never touch the computer."""
+"""A WindowHost and a touch pointer that record calls and never touch the computer."""
 import time
 
 from touchbridge.app.windowview.base import SCREEN_ID, Frame, View, WindowHost, WindowInfo
@@ -116,18 +116,3 @@ class FakePointer:
 
     def release(self):
         self.releases += 1
-
-
-class FakeTablet:
-    def __init__(self):
-        self.enters = 0
-        self.leaves = 0
-        self.on_enter = None  # called inside enter, to change things while it runs
-
-    def enter(self):
-        self.enters += 1
-        if self.on_enter:
-            self.on_enter()
-
-    def leave(self):
-        self.leaves += 1

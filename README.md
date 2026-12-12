@@ -86,7 +86,7 @@ Si passa da una all'altra toccando le icone in alto, ognuna col suo nome (o scor
 
 - **Mouse** — a destra in alto scegli fra touchpad (icona del trackpad) e touchscreen (icona dello schermo). Touchpad (trascina, tocca per il clic, due dita per scorrere; alzando le dita lo scorrimento continua e rallenta da solo, un tocco lo ferma) o touchscreen (il cursore va dove tocchi). Tasti Sinistro, Destro, Trascina.
   - **Touchscreen con lo schermo.** Con **Vedere il computer** accesa in `/admin` (anche su Windows), la barra e i tasti spariscono e lo schermo principale del computer occupa tutta la pagina, in diretta. Un tocco va dove lo vedi. I comandi galleggianti sono quelli di Finestre: **Esci** (torna al Touchpad), ⌨, ⋯ (Tasti) e ⤢. Gesti come in Finestre: tocco = clic, doppio tocco = doppio clic, trascina, tieni premuto per il clic destro, pizzica per ingrandire. Mentre sei nel Touchscreen non si cambia pagina scorrendo: si esce con **Esci**. Si vede solo lo schermo principale: gli altri monitor no. Per il vero schermo intero su iPad apri Touchbridge dall'icona sulla schermata Home. Se Vedere il computer è spenta, o sul Mac manca Registrazione schermo, il Touchscreen resta la superficie vuota di prima, con *Calibra* e una riga che dice come accendere lo schermo. Se la spegni mentre sei dentro, si ferma l'immagine e torna la superficie vuota.
-  - **Su Windows** i tocchi sono tocchi veri, non clic: la tastiera a schermo si apre toccando un campo di testo, un dito che scorre fa scorrere, la pressione lunga è il clic destro. Su Windows 10 si accende anche la modalità tablet, e si rispegne uscendo, perdendo la connessione o chiudendo Touchbridge; se Touchbridge si chiude male, la rimette com'era al prossimo avvio. Se l'hai cambiata tu nel frattempo, non la tocca. Su Windows 11 non cambia nulla. Se Windows rifiuta i tocchi, arrivano clic del mouse. I programmi avviati come amministratore non si comandano da Touchbridge, né col mouse né coi tocchi.
+  - **Su Windows** i tocchi sono tocchi veri, non clic: la tastiera a schermo si apre toccando un campo di testo, un dito che scorre fa scorrere, la pressione lunga è il clic destro. La modalità tablet di Windows 10 non viene accesa: se la vuoi, accendila tu dal Centro notifiche. Se Windows rifiuta i tocchi, arrivano clic del mouse. I programmi avviati come amministratore non si comandano da Touchbridge, né col mouse né coi tocchi.
 - **Tasti** — musica, volume, microfono, blocco, screenshot, app, finestre e scrivanie.
 - **Widget** — il catalogo, con l'anteprima di ognuno: un tocco lo aggiunge o lo toglie.
 - **Dashboard** — i widget scelti.
@@ -130,7 +130,7 @@ Nella cartella `~/.touchbridge/`:
 - `devices.json` — i dispositivi ricordati (solo l'impronta delle loro chiavi). Si tolgono da `/admin`.
 - `dashboard.json` — la Dashboard: widget scelti, note, liste, città e impostazioni, in chiaro. Una per computer, condivisa dai dispositivi abbinati.
 - `favorites.json` — i tuoi preferiti, se lo crei.
-- `settings.json` — le impostazioni del computer: se Vedere il computer è accesa e, su Windows 10, se la modalità tablet l'ha accesa Touchbridge (per rimetterla a posto dopo un arresto brusco).
+- `settings.json` — le impostazioni del computer: se Vedere il computer è accesa.
 
 ## Sicurezza
 - **Il traffico è in chiaro (HTTP).** Chi controlla o intercetta la rete può leggere codice, chiavi e ciò che scrivi, o alterare la pagina. È il prezzo del funzionare su iPad vecchi: non usarlo su Wi‑Fi pubblici e non esporlo a internet.
@@ -173,7 +173,6 @@ I test non muovono il mouse e non toccano il sistema. Su Windows quelli specific
 |---|---|
 | `main.py`, `session.py`, `devices.py`, `dashboard.py` | server, abbinamento, dispositivi ricordati, Dashboard salvata |
 | `input/` | mouse per macOS e Windows; `windows_touch.py` manda a Windows tocchi veri, con il mouse come ripiego |
-| `tablet.py` | modalità tablet di Windows 10: accesa nel Touchscreen, rimessa com'era all'uscita e dopo un arresto brusco |
 | `actions.py`, `windows_actions.py`, `desktop.py`, `win32.py` | pagina Tasti e chiamate di sistema |
 | `hostwidgets.py` | elenco fisso delle richieste dei widget e controllo degli argomenti |
 | `host_mac.py`, `host_windows.py`, `netwidgets.py` | cosa fanno davvero quelle richieste |

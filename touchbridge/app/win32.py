@@ -6,11 +6,9 @@ Sizes are spelled out (c_uint32...) so the structures are also right when tested
 from __future__ import annotations
 import ctypes
 import os
-import sys
 import time
 import uuid
 from contextlib import contextmanager
-from typing import Optional
 
 MOVE, WHEEL, HWHEEL = 0x0001, 0x0800, 0x1000
 VIRTUALDESK, ABSOLUTE = 0x4000, 0x8000
@@ -501,34 +499,3 @@ def inject_touch(flags: int, x: int, y: int) -> bool:
     except (OSError, AttributeError, TypeError, ValueError, OverflowError, ctypes.ArgumentError):
         return False
 
-
-# ---- tablet mode (Windows 10) ----
-
-_IMMERSIVE_SHELL = r"Software\Microsoft\Windows\CurrentVersion\ImmersiveShell"
-
-
-def is_windows_10() -> bool:
-    """Windows 11 (build 22000 and later) has no tablet mode."""
-    return sys.getwindowsversion().build < 22000
-
-
-def tablet_mode() -> Optional[int]:
-    """The TabletMode value (0 or 1), or None when it cannot be read."""
-    import winreg
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _IMMERSIVE_SHELL) as key:
-            return int(winreg.QueryValueEx(key, "TabletMode")[0])
-    except (OSError, ValueError, TypeError):
-        return None
-
-
-def set_tablet_mode(on: bool) -> None:
-    import winreg
-    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _IMMERSIVE_SHELL, 0, winreg.KEY_SET_VALUE) as key:
-        winreg.SetValueEx(key, "TabletMode", 0, winreg.REG_DWORD, 1 if on else 0)
-    user32 = _user32()
-    user32.SendMessageTimeoutW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_size_t,
-                                           ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32,
-                                           ctypes.c_void_p]
-    # tell the shell the setting changed (WM_SETTINGCHANGE to every window)
-    user32.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "UserInteractionMode", 0x0002, 1000, None)

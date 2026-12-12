@@ -47,7 +47,6 @@ from .protocol import (
 )
 from .session import SessionManager
 from .settings_store import SettingsStore
-from .tablet import TabletMode
 from .windowview import get_window_host
 from .windowview.base import SCREEN_ID, View
 from .windowview.inputs import WindowInput
@@ -86,7 +85,7 @@ WINDOW_MESSAGES = ("win_list", "win_open", "win_view", "win_size", "win_ack", "w
 
 def create_app(settings: Settings, actions: Optional[MacActions] = None,
                widgets: Optional[HostWidgets] = None, window_host=None,
-               touch_pointer=None, tablet=None) -> FastAPI:
+               touch_pointer=None) -> FastAPI:
     actions = actions or get_actions()
     widgets = widgets or HostWidgets()
     # Only built here, never asked to capture: that waits for a device to open a window.
@@ -128,12 +127,9 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
         if settings.debug:
             print(msg)
 
-    # Real touches and tablet mode exist only on Windows (tablet mode only on 10): None or idle elsewhere.
+    # Real touches exist only on Windows: None elsewhere.
     if touch_pointer is None:
         touch_pointer = make_touch_pointer(backend)
-    if tablet is None:
-        tablet = TabletMode(store, log=log_event)
-    tablet.leave()  # tablet mode left on by a crash goes back as it was
 
     def pointer_for(session):
         """Real touches for a device in screen mode, the mouse otherwise."""
@@ -178,7 +174,6 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
             stop_scrolling(session)
         if touch_pointer is not None:
             await asyncio.to_thread(touch_pointer.release)
-        await asyncio.to_thread(tablet.leave)
 
     app.add_event_handler("shutdown", lift_everything)  # on_event("shutdown") without its warning
 
@@ -341,8 +336,7 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
             await end_windows(session)
 
     async def leave_screen(session) -> None:
-        """Out of the screen mode: the screen stream stops, a finger is lifted, and tablet mode
-        goes back once no device is in screen mode any more."""
+        """Out of the screen mode: the screen stream stops and a finger is lifted."""
         if session.stream is not None and session.stream.win_id == SCREEN_ID:
             await close_window(session)
         if not session.screen_on:
@@ -351,8 +345,6 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
         session.screen_on = False
         if touch_pointer is not None:
             await asyncio.to_thread(touch_pointer.release)
-        if not any(s.screen_on for s in session_mgr.sessions.values()):
-            await asyncio.to_thread(tablet.leave)
 
     async def send_thumbs(ids, width: int, send_bytes) -> None:
         """One thumbnail per window, in the order of the list; a gone window is skipped."""
@@ -370,7 +362,7 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
 
     async def stop_all_windows(reason: str) -> None:
         for session in list(session_mgr.sessions.values()):
-            # Real touches and tablet mode stay: the Touchscreen goes on without the picture.
+            # Real touches stay: the Touchscreen goes on without the picture.
             await end_windows(session, reason, keep_screen=True)
 
     @app.get("/api/windows", dependencies=[Depends(require_admin)])
@@ -698,9 +690,6 @@ def create_app(settings: Settings, actions: Optional[MacActions] = None,
                 # A button held on the mouse is released there: its up would go to the touches.
                 await release_held(session)
             session.screen_on = True
-            await asyncio.to_thread(tablet.enter)
-            if not any(s.screen_on for s in session_mgr.sessions.values()):
-                await asyncio.to_thread(tablet.leave)  # left screen mode while tablet mode came on
             await websocket.send_json({  # "on" false: control went away meanwhile
                 "type": "screen", "on": session.screen_on, "enabled": windows_on(),
                 "permitted": await asyncio.to_thread(host.permitted),

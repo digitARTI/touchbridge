@@ -28,8 +28,7 @@ class Win32TouchTest(unittest.TestCase):
         self.assertEqual(win32.TOUCH_MASK_NONE, 0)
 
     def test_import_is_safe_off_windows(self):
-        for name in ("grab_screen", "init_touch", "inject_touch", "tablet_mode",
-                     "set_tablet_mode", "is_windows_10"):
+        for name in ("grab_screen", "init_touch", "inject_touch"):
             self.assertTrue(callable(getattr(win32, name)), name)
 
 
