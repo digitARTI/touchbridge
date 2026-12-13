@@ -4,6 +4,9 @@
 
 **Un vecchio iPad, un telefono o qualsiasi browser sulla stessa rete diventa il telecomando del tuo Mac o PC Windows.**
 
+<p align="center"><img src="https://raw.githubusercontent.com/digitARTI/touchbridge/glancecard/glancecard/touchbridge.svg" width="880" alt="touchbridge a colpo d'occhio, aggiornato ogni giorno: commit degli ultimi 30 giorni, release, stelle, segnalazioni e richieste di modifica, un anno di commit, il ritmo della settimana, i linguaggi, gli ultimi commit e le ultime release, chi ha contribuito. Le scritte della scheda sono in inglese." /><br>
+<sub>Scheda fatta con <a href="https://github.com/gfazioli/glancecard">glancecard</a> · aggiornata ogni giorno</sub></p>
+
 | A colpo d'occhio | |
 |---|---|
 | **Cosa fa** | Mouse (touchpad, o touchscreen con lo schermo del computer sotto il dito), tasti multimediali, una dashboard con 50 widget e, sul Mac, le finestre del computer |
@@ -239,3 +242,16 @@ Messaggi JSON sul WebSocket `/ws`. Un dispositivo non abbinato può solo abbinar
 
 ## Licenza
 [MIT](LICENSE) © 2026 digitARTI
+
+---
+
+<p align="center">
+  <a href="https://digitarti.github.io">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://digitarti.github.io/assets/brand/logo-orizzontale-negativo.svg" />
+      <img src="https://digitarti.github.io/assets/brand/logo-orizzontale.svg" alt="digitARTI" width="150" />
+    </picture>
+  </a>
+  <br>
+  <sub>Un progetto digitARTI. Human in the loop, agents in the build.</sub>
+</p>
