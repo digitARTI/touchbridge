@@ -12,7 +12,7 @@
 | **Cosa fa** | Mouse (touchpad, o touchscreen con lo schermo del computer sotto il dito), tasti multimediali, una dashboard con 50 widget e le finestre del computer |
 | **Computer** | macOS, Windows 10/11 |
 | **Installazione** | Un comando, senza diritti di amministratore |
-| **Dispositivo** | Safari da iOS 9 o un browser recente, senza installare app |
+| **Dispositivo** | Safari da iOS 9, Chrome da Android 4.4 o un browser recente, senza installare app |
 | **Privacy** | Nessun account e nessun cloud: il server gira sul tuo computer |
 | **Accessibilità** | Tasti, Widget e Dashboard sono pensati anche per VoiceOver; touchpad e touchscreen no |
 | **Lingua** | Interfaccia in italiano |
@@ -74,7 +74,7 @@ Su Windows: `py -3.12 -m venv .venv`, poi `.venv\Scripts\python` al posto di `.v
 ### Note su Windows
 - Windows non lascia comandare le finestre avviate come amministratore né le richieste di conferma (UAC): da Touchbridge non si usano, né col mouse né col Touchscreen. Se Windows rifiuta del tutto i tocchi, il Touchscreen manda clic del mouse.
 - L'installazione porta anche Pillow, che serve a mostrare lo schermo nel Touchscreen.
-- Il supporto è nuovo: installazione, server, audio, appunti e informazioni di sistema sono provati; mouse e tasti vanno ancora verificati davanti al PC.
+- Provati su Windows 10 da un tablet: installazione, server, audio, appunti, informazioni di sistema, Touchscreen con lo schermo (tocco, clic destro, trascinamento, scorrimento con inerzia) e Finestre. La pagina Tasti va ancora verificata davanti al PC.
 
 ## Collegare un dispositivo
 All'avvio il server stampa l'indirizzo, il codice di 6 caratteri e un QR.
@@ -176,6 +176,7 @@ I test non muovono il mouse e non toccano il sistema. Su Windows quelli specific
 |---|---|
 | `main.py`, `session.py`, `devices.py`, `dashboard.py` | server, abbinamento, dispositivi ricordati, Dashboard salvata |
 | `input/` | mouse per macOS e Windows; `windows_touch.py` manda a Windows tocchi veri, con il mouse come ripiego |
+| `momentum.py`, `calibration.py` | lo scorrimento che continua dopo aver alzato le dita; la calibrazione del touchscreen |
 | `actions.py`, `windows_actions.py`, `desktop.py`, `win32.py` | pagina Tasti e chiamate di sistema |
 | `hostwidgets.py` | elenco fisso delle richieste dei widget e controllo degli argomenti |
 | `host_mac.py`, `host_windows.py`, `netwidgets.py` | cosa fanno davvero quelle richieste |
