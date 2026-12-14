@@ -43,7 +43,7 @@
     windowsToggle.classList.toggle('is-on', w.enabled);
     windowsPermission.textContent = available && w.enabled && !w.permitted
       ? 'Consenti Registrazione schermo al Terminale in Impostazioni di Sistema → Privacy e sicurezza' : '';
-    windowsHint.textContent = w.screen && !w.supported ? 'Su Windows mostra solo lo schermo nel Touchscreen' : '';
+    windowsHint.textContent = w.screen && !w.supported ? 'Qui mostra solo lo schermo nel Touchscreen' : '';
     windowsToggle.disabled = !available || w.locked || !windowsLocal;
     windowsNote.textContent = w.locked ? 'Spento: Touchbridge è avviato senza codice'
       : !windowsLocal ? 'Si cambia solo dal computer' : '';

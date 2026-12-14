@@ -123,6 +123,8 @@ button { font-family: inherit; -webkit-appearance: none; -webkit-tap-highlight-c
 .page-btn + .page-btn { margin-left: 2px; }
 .page-btn.is-on { color: #0f172a; background: var(--accent); }
 .page-btn .page-icon { font-size: 1.3rem; line-height: 1.25; margin: 0; }
+/* drawn icons: old Android fonts lack several emoji */
+.page-btn svg.page-icon { display: block; width: 22px; height: 22px; margin: 2px 0 3px; }
 .page-label { font-weight: 700; white-space: nowrap; }
 .control-bar .tab { padding: 8px 12px; font-size: 0.85rem; }
 .control-bar .mode-tab { display: flex; align-items: center; justify-content: center; min-width: 60px; height: 54px; padding: 0 16px; }
@@ -135,6 +137,7 @@ button { font-family: inherit; -webkit-appearance: none; -webkit-tap-highlight-c
 }
 .invisible { visibility: hidden; }
 .slide.is-away > * { visibility: hidden; }
+.slide.is-arriving #dash-cards, .slide.is-arriving #catalogue { visibility: hidden; }
 
 .pages { flex: 1; position: relative; overflow: hidden; min-height: 0; }
 .track { position: absolute; top: 0; bottom: 0; left: 0; width: 500%; display: flex; -webkit-transition: -webkit-transform 0.25s ease; transition: transform 0.25s ease; }
@@ -376,6 +379,7 @@ select.field-input { -webkit-appearance: menulist; }
 .key-row { flex: 1; display: flex; min-height: 0; }
 .tile { flex: 1; min-width: 0; margin: 5px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .icon { font-size: 2.4rem; line-height: 1.2; margin-bottom: 6px; }
+.tile svg.icon { display: block; width: 2.4rem; height: 2.4rem; margin: 0.24rem 0 calc(6px + 0.24rem); }
 .keys-msg { min-height: 26px; text-align: center; font-size: 1.1rem; color: var(--text); }
 .key.is-alert { background: #7f1d1d; border-color: var(--danger); }
 

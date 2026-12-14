@@ -86,7 +86,7 @@ class WindowHost:
 
 
 class UnsupportedHost(WindowHost):
-    """Every platform but the Mac: says it is not supported, does nothing."""
+    """Every platform but the Mac and Windows: says it is not supported, does nothing."""
 
     def supported(self) -> bool:
         return False

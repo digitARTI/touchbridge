@@ -163,21 +163,61 @@ test('dragging on a slider does not turn the page', () => {
 
 const away = (page) => [0, 1, 2, 3, 4].map((n) => page.el(`slide-${n}`).classList.contains('is-away'));
 
-test('pages out of sight are not painted once the slide has ended', () => {
+test('while a page slides in, only it and the page it leaves are painted', () => {
+  // Widget's fifty previews and the Dashboard's cards made every slide slow on old devices.
   const page = ready();
   page.dots[1].onclick();
-  assert.deepStrictEqual(away(page), [false, false, false, false, false]);
+  assert.deepStrictEqual(away(page), [false, false, true, true, true]);
   page.runTimers();
   assert.deepStrictEqual(away(page), [true, false, true, true, true]);
+  page.dots[4].onclick();
+  assert.deepStrictEqual(away(page), [true, false, true, true, false]);
 });
 
-test('a swipe shows the neighbouring pages while the finger moves', () => {
+test('a swipe shows only the neighbouring pages while the finger moves', () => {
   const page = ready();
   page.dots[1].onclick();
   page.runTimers();
   page.touch('pages', 'touchstart', 300);
   page.touch('pages', 'touchmove', 200);
-  assert.deepStrictEqual(away(page), [false, false, false, false, false]);
+  assert.deepStrictEqual(away(page), [false, false, false, true, true]);
+});
+
+const arriving = (page, n = 3) => page.el(`slide-${n}`).classList.contains('is-arriving');
+
+test('the Dashboard slides in without its cards, which appear once it has arrived', () => {
+  // Painting the cards while the page moves made the slide stutter on old devices.
+  const page = ready();
+  page.dots[3].onclick();
+  assert.strictEqual(arriving(page), true);
+  page.runTimers();
+  assert.strictEqual(arriving(page), false);
+  page.dots[0].onclick(); // leaving: the cards are already painted
+  assert.strictEqual(arriving(page), false);
+});
+
+test('Widget slides in without its previews too', () => {
+  const page = ready();
+  page.dots[3].onclick();
+  page.runTimers();
+  page.dots[2].onclick();
+  assert.deepStrictEqual([arriving(page, 2), arriving(page, 3)], [true, false]);
+  page.runTimers();
+  assert.strictEqual(arriving(page, 2), false);
+  assert.deepStrictEqual([0, 1, 4].map((n) => arriving(page, n)), [false, false, false]);
+});
+
+test('a finger dragging the Dashboard in does not paint its cards', () => {
+  const page = ready();
+  page.dots[2].onclick();
+  page.runTimers();
+  page.touch('pages', 'touchstart', 300);
+  page.touch('pages', 'touchmove', 200);
+  assert.strictEqual(arriving(page), true);
+  page.touch('pages', 'touchend', 200);
+  page.runTimers();
+  assert.strictEqual(name(page), 'Dashboard');
+  assert.strictEqual(arriving(page), false);
 });
 
 test('Finestre is the fifth page', () => {

@@ -12,8 +12,8 @@ def get_window_host() -> WindowHost:
             pass
     if sys.platform == "win32":
         try:
-            from .winscreen import WindowsScreenHost
-            return WindowsScreenHost()
+            from .winscreen import WindowsWindowHost
+            return WindowsWindowHost()
         except ImportError:  # Pillow is missing
             pass
     return UnsupportedHost()

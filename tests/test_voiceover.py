@@ -68,8 +68,8 @@ class VoiceOverMarkupTest(unittest.TestCase):
 
     def test_the_page_does_not_assume_a_mac_or_an_ipad(self):
         for name in ["index.html"] + [p.name for p in STATIC.glob("*s.js") if p.name != "admin.js"] + ["client.js"]:
-            # The one sentence about the Mac is shown only when the computer is not one.
-            text = (STATIC / name).read_text(encoding="utf-8").replace("Per ora funziona solo sul Mac", "")
+            # The one sentence about the Mac is shown only when the computer is neither a Mac nor a PC.
+            text = (STATIC / name).read_text(encoding="utf-8").replace("Funziona solo sul Mac e su Windows", "")
             for word in ("sul Mac", "al Mac", "Blocca Mac", "Mac non", "questo iPad"):
                 self.assertNotIn(word, text, name)
 

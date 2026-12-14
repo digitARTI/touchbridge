@@ -9,7 +9,7 @@
 
 | A colpo d'occhio | |
 |---|---|
-| **Cosa fa** | Mouse (touchpad, o touchscreen con lo schermo del computer sotto il dito), tasti multimediali, una dashboard con 50 widget e, sul Mac, le finestre del computer |
+| **Cosa fa** | Mouse (touchpad, o touchscreen con lo schermo del computer sotto il dito), tasti multimediali, una dashboard con 50 widget e le finestre del computer |
 | **Computer** | macOS, Windows 10/11 |
 | **Installazione** | Un comando, senza diritti di amministratore |
 | **Dispositivo** | Safari da iOS 9 o un browser recente, senza installare app |
@@ -92,8 +92,8 @@ Si passa da una all'altra toccando le icone in alto, ognuna col suo nome (o scor
   - **Su Windows** i tocchi sono tocchi veri, non clic: la tastiera a schermo si apre toccando un campo di testo, un dito che scorre fa scorrere, la pressione lunga è il clic destro. La modalità tablet di Windows 10 non viene accesa: se la vuoi, accendila tu dal Centro notifiche. Se Windows rifiuta i tocchi, arrivano clic del mouse. I programmi avviati come amministratore non si comandano da Touchbridge, né col mouse né coi tocchi.
 - **Tasti** — musica, volume, microfono, blocco, screenshot, app, finestre e scrivanie.
 - **Widget** — il catalogo, con l'anteprima di ognuno: un tocco lo aggiunge o lo toglie.
-- **Dashboard** — i widget scelti.
-- **Finestre** — solo sul Mac, e spenta finché non la accendi da `/admin`. Le finestre che tieni d'occhio stanno in alto come linguette (al massimo 6); la finestra occupa tutta la pagina e i comandi ⌨ ⤢ ⋯ (Tasti) galleggiano in basso a destra, in alto mentre scrivi. **+** apre una griglia di miniature, raggruppate per programma: toccane una e la aggiungi. Toccando una linguetta passi a quella finestra: vedi subito l'ultima immagine, e la finestra non viene portata in primo piano finché non la tocchi. Un punto sulla linguetta dice che la finestra è cambiata mentre era nascosta; grigia, che non c'è più (torna normale se si riapre). Tieni premuta una linguetta e tocca ✕ per toglierla. Le linguette restano sul dispositivo. Gli avvisi compaiono come messaggio che sparisce da solo. Della finestra aperta vedi la diretta e la usi dal dispositivo. Tocco = clic, doppio tocco = doppio clic, trascina per trascinare, tieni premuto per il clic destro. Pizzica per ingrandire fino a 6×, con due dita sposti la vista (oltre il bordo scorri la finestra), ⤢ torna a 1×. ⌨ apre la tastiera; ⋯ apre il pannello Tasti con Esc, Tab, ⏎, ⌫, le frecce, ⌘C, ⌘V, ⌘Z e ⌘A, che resta aperto finché non tocchi di nuovo ⋯ o la finestra. È un flusso di immagini, non un video fluido. Su Windows la pagina dice che per ora non c'è.
+- **Dashboard** — i widget scelti. Entrando in Widget e in Dashboard le schede compaiono appena la pagina è arrivata: disegnarle mentre scorre la rallentava sui dispositivi vecchi.
+- **Finestre** — sul Mac e su Windows, spenta finché non la accendi da `/admin`. Le finestre che tieni d'occhio stanno in alto come linguette (al massimo 6); la finestra occupa tutta la pagina e i comandi ⌨ ⤢ ⋯ (Tasti) galleggiano in basso a destra, in alto mentre scrivi. **+** apre una griglia di miniature, raggruppate per programma: toccane una e la aggiungi. Toccando una linguetta passi a quella finestra: vedi subito l'ultima immagine, e la finestra non viene portata in primo piano finché non la tocchi. Un punto sulla linguetta dice che la finestra è cambiata mentre era nascosta; grigia, che non c'è più (torna normale se si riapre). Tieni premuta una linguetta e tocca ✕ per toglierla. Le linguette restano sul dispositivo. Gli avvisi compaiono come messaggio che sparisce da solo. Della finestra aperta vedi la diretta e la usi dal dispositivo. Tocco = clic, doppio tocco = doppio clic, trascina per trascinare, tieni premuto per il clic destro. Pizzica per ingrandire fino a 6×, con due dita sposti la vista (oltre il bordo scorri la finestra), ⤢ torna a 1×. ⌨ apre la tastiera; ⋯ apre il pannello Tasti con Esc, Tab, ⏎, ⌫, le frecce, ⌘C, ⌘V, ⌘Z e ⌘A, che resta aperto finché non tocchi di nuovo ⋯ o la finestra. È un flusso di immagini, non un video fluido. **Su Windows** una finestra coperta si vede lo stesso, ma senza i suoi menu: toccandola viene in primo piano e allora si vedono anche menu e finestre di dialogo. Le finestre ridotte a icona e quelle su un'altra scrivania virtuale contano come sparite. ⌘C, ⌘V, ⌘Z e ⌘A del pannello Tasti sono Ctrl+C, Ctrl+V, Ctrl+Z e Ctrl+A. Un programma avviato come amministratore si vede ma non si comanda. Alcuni programmi disegnati dalla scheda video (giochi, video a schermo intero) possono apparire neri finché sono coperti.
 
 ### I 50 widget
 | Gruppo | Widget |
@@ -124,7 +124,7 @@ Sul computer dove gira Touchbridge apri `http://127.0.0.1:8000/admin`. Mostra il
 - **Abbina** fa entrare un dispositivo in attesa, senza scrivere il codice.
 - **Grant control** passa il controllo a un altro dispositivo abbinato.
 - **Dimentica** toglie un dispositivo ricordato: dovrà abbinarsi di nuovo, e il codice cambia.
-- **Vedere il computer** accende e spegne due cose insieme: la pagina Finestre (solo Mac) e lo schermo nel Touchscreen (Mac e Windows). È spenta di default e dice se manca il permesso Registrazione schermo. Si cambia solo dal computer, anche con `--admin-open`; con `--insecure-open` resta spenta. Spegnendola, i dispositivi collegati perdono subito la finestra e lo schermo.
+- **Vedere il computer** accende e spegne due cose insieme: la pagina Finestre e lo schermo nel Touchscreen. È spenta di default e dice se manca il permesso Registrazione schermo. Si cambia solo dal computer, anche con `--admin-open`; con `--insecure-open` resta spenta. Spegnendola, i dispositivi collegati perdono subito la finestra e lo schermo.
 - **Reset calibration** azzera la calibrazione del touchscreen.
 - **Refresh** aggiorna l'elenco: la pagina non lo fa da sola.
 
@@ -180,8 +180,8 @@ I test non muovono il mouse e non toccano il sistema. Su Windows quelli specific
 | `hostwidgets.py` | elenco fisso delle richieste dei widget e controllo degli argomenti |
 | `host_mac.py`, `host_windows.py`, `netwidgets.py` | cosa fanno davvero quelle richieste |
 | `static/client.js` | connessione, mouse, tasti, pagine |
-| `windowview/`, `settings_store.py` | Finestre: elenco, cattura e input della finestra (Mac), flusso e controlli; impostazioni salvate |
-| `windowview/winscreen.py` | cattura dello schermo principale di Windows (GDI e Pillow) |
+| `windowview/`, `settings_store.py` | Finestre: elenco, cattura e input della finestra (`mac.py` per il Mac), flusso e controlli; impostazioni salvate |
+| `windowview/winscreen.py` | Finestre su Windows: elenco, cattura delle finestre e dello schermo principale (GDI, PrintWindow e Pillow), primo piano |
 | `windowview/watch.py` | guarda le finestre delle linguette ogni 2 secondi e dice quali sono cambiate, sparite o tornate |
 | `static/windows.js` | la pagina Finestre: griglia, immagine, gesti, tastiera |
 | `static/wintabs.js` | le linguette, salvate sul dispositivo (`tb.wintabs`) |

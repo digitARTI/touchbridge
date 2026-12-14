@@ -56,7 +56,7 @@ test('unsupported shows the message', () => {
   const page = load();
   page.win.show(true);
   page.win.message(listed({ enabled: false, supported: false }));
-  assert.strictEqual(page.note(), 'Per ora funziona solo sul Mac');
+  assert.strictEqual(page.note(), 'Funziona solo sul Mac e su Windows');
 });
 
 test('missing permission shows the message', () => {
@@ -388,11 +388,57 @@ test('typing sends text, backspace on empty sends key', () => {
   kb.value = 'ciao';
   kb.handlers.input();
   assert.deepStrictEqual(inputs(page.take()), [{ type: 'win_input', kind: 'text', text: 'ciao' }]);
+  kb.value = 'cia';
+  kb.handlers.input();
+  assert.deepStrictEqual(inputs(page.take()), [{ type: 'win_input', kind: 'key', k: 'backspace', cmd: false }]);
+  kb.handlers.blur(); // closing the keyboard empties the field
   assert.strictEqual(kb.value, '');
   let blocked = false;
   kb.handlers.keydown({ keyCode: 8, preventDefault() { blocked = true; } });
   assert.ok(blocked);
   assert.deepStrictEqual(inputs(page.take()), [{ type: 'win_input', kind: 'key', k: 'backspace', cmd: false }]);
+});
+
+test('a word composed by an Android keyboard is sent once, rewrites as backspaces', () => {
+  const page = load();
+  page.open();
+  const kb = page.one('win-kb');
+  kb.handlers.compositionstart();
+  kb.value = 'C'; kb.handlers.input();
+  kb.value = 'Ci'; kb.handlers.input();
+  kb.value = 'Cia'; kb.handlers.input();
+  assert.strictEqual(kb.value, 'Cia'); // left alone while composing
+  kb.value = 'Ciao'; kb.handlers.input();
+  kb.value = 'Ciak'; kb.handlers.input(); // the keyboard corrects the end
+  kb.handlers.compositionend();
+  kb.value = 'Ciak '; kb.handlers.input();
+  assert.strictEqual(kb.value, 'Ciak '); // never emptied under the keyboard
+  const sent = inputs(page.take()).map((m) => m.kind === 'text' ? m.text : '<' + m.k + '>');
+  assert.deepStrictEqual(sent, ['C', 'i', 'a', 'o', '<backspace>', 'k', ' ']);
+});
+
+test('an emoji taken back is one backspace', () => {
+  const page = load();
+  page.open();
+  const kb = page.one('win-kb');
+  kb.value = 'ok \uD83D\uDE00'; kb.handlers.input();
+  kb.value = 'ok \uD83D\uDE01'; kb.handlers.input(); // another face: same first half
+  kb.value = 'ok '; kb.handlers.input();
+  const sent = inputs(page.take()).map((m) => m.kind === 'text' ? m.text : '<' + m.k + '>');
+  assert.deepStrictEqual(sent, ['ok \uD83D\uDE00', '<backspace>', '\uD83D\uDE01', '<backspace>']);
+});
+
+test('a long field is emptied between words, never inside one', () => {
+  const page = load();
+  page.open();
+  const kb = page.one('win-kb');
+  kb.handlers.compositionstart();
+  kb.value = 'a'.repeat(250); kb.handlers.input();
+  assert.strictEqual(kb.value.length, 250);
+  kb.handlers.compositionend();
+  assert.strictEqual(kb.value, '');
+  kb.value = 'b'; kb.handlers.input();
+  assert.deepStrictEqual(inputs(page.take()).map((m) => m.text), ['a'.repeat(250), 'b']);
 });
 
 test('a long paste is split in pieces of at most 1000 characters', () => {

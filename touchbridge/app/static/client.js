@@ -61,6 +61,7 @@
   var page = 0;
   var swipe = null;
   var settleTimer = null;
+  var CARD_PAGES = [2, 3]; // Widget and Dashboard: many cards, slow to paint on old devices
   var synced = false; // the computer's Dashboard was asked on this connection
   var lastAction = null;
   var controlled = false; // this device has the control, from the last config
@@ -573,16 +574,23 @@
     track.style.transform = value;
   }
 
-  // Pages out of sight are not painted: their layers would fill an old iPad's memory.
-  function paintPages(only) {
-    PAGES.forEach(function(_, n) { qs('#slide-' + n).classList.toggle('is-away', only !== undefined && n !== only); });
+  // Only the pages in `shown` are painted. The others would fill an old iPad's memory, and
+  // drawing Widget's previews and the Dashboard's cards on every slide made all slides slow.
+  // Widget and the Dashboard slide in without their cards, which appear once the page has
+  // arrived: painting them while it moves made the slide stutter. `here` is the page in view.
+  function paintPages(shown, here) {
+    PAGES.forEach(function(_, n) {
+      var slide = qs('#slide-' + n);
+      slide.classList.toggle('is-away', shown.indexOf(n) < 0);
+      slide.classList.toggle('is-arriving', CARD_PAGES.indexOf(n) >= 0 && shown.indexOf(n) >= 0 && n !== here);
+    });
   }
 
   function goTo(next) {
     next = Math.max(0, Math.min(PAGES.length - 1, next));
     clearTimeout(settleTimer);
-    paintPages(); // both ends of the slide must be visible while it moves
-    settleTimer = setTimeout(function() { paintPages(next); }, 300);
+    paintPages([page, next], page); // both ends of the slide must be visible while it moves
+    settleTimer = setTimeout(function() { paintPages([next], next); }, 300);
     if (next === 2 && widgets) widgets.catalogue();
     if (page === 0 && next !== 0) {
       // Nothing may stay pressed on a surface that is no longer visible.
@@ -633,7 +641,7 @@
       swipe.moving = true;
       track.classList.add('is-dragging');
       clearTimeout(settleTimer);
-      paintPages();
+      paintPages([page - 1, page, page + 1], page); // the finger may go either way
       if (widgets && (page === 1 || page === 3)) widgets.catalogue(); // it is about to slide in
     }
     ev.preventDefault();

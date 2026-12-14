@@ -17,7 +17,7 @@
   var TOAST_MS = 4000;    // a message over the window goes after this long
   var TEXTS = {
     off: 'Accendi Finestre nel pannello admin del computer',
-    unsupported: 'Per ora funziona solo sul Mac',
+    unsupported: 'Funziona solo sul Mac e su Windows',
     permission: 'Consenti Registrazione schermo al Terminale in Impostazioni di Sistema → Privacy e sicurezza',
     gone: 'La finestra non è più disponibile',
     empty: 'Nessuna finestra aperta',
@@ -46,6 +46,9 @@
 
   var send = function() { return false; };
   var root, tabsBox, gridBox, note, headTitle, headMsg, closeBtn, groupsBox, viewBox, wrap, img, kb;
+  var kbSent = '';        // what the keyboard field held when last sent
+  var composing = false;  // an Android keyboard is composing a word in the field
+  var KB_KEEP = 200;      // characters the field may hold before it is emptied between words
   var floatBox, zoomBtn, moreBtn, keysBox, toastBox;
   var loadingBox, dropBtn;
   var tabs = null;        // the window tabs, kept on the device (wintabs.js)
@@ -205,10 +208,16 @@
     wrap.addEventListener('touchend', onTouchEnd, false);
     wrap.addEventListener('touchcancel', onTouchCancel, false);
     kb.addEventListener('input', onInput, false);
+    kb.addEventListener('compositionstart', function() { composing = true; }, false);
+    kb.addEventListener('compositionend', function() { composing = false; onInput(); }, false);
     kb.addEventListener('keydown', onKeyDown, false);
     // The device's keyboard covers the bottom of the page: the controls go up.
     kb.addEventListener('focus', function() { floatBox.classList.add('win-float-top'); }, false);
-    kb.addEventListener('blur', function() { floatBox.classList.remove('win-float-top'); }, false);
+    kb.addEventListener('blur', function() {
+      floatBox.classList.remove('win-float-top');
+      composing = false;
+      forgetTyped();
+    }, false);
     window.addEventListener('resize', onResize, false);
     window.addEventListener('orientationchange', function() { setTimeout(onResize, 400); }, false);
     return true;
@@ -679,7 +688,8 @@
     forgetFrames();
     if (kb.blur) kb.blur();
     floatBox.classList.remove('win-float-top');
-    kb.value = '';
+    forgetTyped();
+    composing = false;
     setToast('');
     setState('grid');
   }
@@ -1062,11 +1072,27 @@
     }
   }
 
+  // The field keeps what was typed and only what changed is sent: backspaces, then the new end.
+  // Android keyboards compose each word in the field and rewrite it as it grows; emptying the
+  // field under them makes them write the wrong letters. It is emptied when the keyboard
+  // closes, or when it grows long between two words.
   function onInput() {
-    if (!kb.value) return;
-    var text = kb.value;
+    var now = kb.value;
+    var same = 0;
+    while (same < now.length && same < kbSent.length && now.charAt(same) === kbSent.charAt(same)) same++;
+    var high = same ? kbSent.charCodeAt(same - 1) : 0;
+    if (high >= 0xD800 && high <= 0xDBFF) same--; // never split an emoji
+    var gone = kbSent.slice(same).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '.').length;
+    kbSent = now;
+    if (!composing && now.length > KB_KEEP) forgetTyped();
+    if (state !== 'view') return;
+    for (var i = 0; i < gone; i++) sendKey('backspace');
+    if (now.length > same) sendText(now.slice(same));
+  }
+
+  function forgetTyped() {
     kb.value = '';
-    if (state === 'view') sendText(text);
+    kbSent = '';
   }
 
   function onKeyDown(ev) {

@@ -239,36 +239,6 @@ def set_clipboard(text: str):
             raise OSError(ctypes.get_last_error(), "SetClipboardData failed")
 
 
-def windows():
-    """Return (window handles on this desktop, index of the focused one or None)."""
-    user32, dwm = _user32(), ctypes.WinDLL("dwmapi")
-    handle = ctypes.c_void_p
-    user32.GetShellWindow.restype = user32.GetForegroundWindow.restype = user32.GetWindow.restype = handle
-    shell, found = user32.GetShellWindow(), []
-
-    def visit(window, _):
-        cloaked = ctypes.c_int32(0)  # set for windows on other desktops and hidden store apps
-        dwm.DwmGetWindowAttribute(handle(window), 14, ctypes.byref(cloaked), 4)
-        if (user32.IsWindowVisible(handle(window)) and not user32.IsIconic(handle(window))
-                and user32.GetWindowTextLengthW(handle(window)) and not user32.GetWindow(handle(window), 4)
-                and not user32.GetWindowLongW(handle(window), -20) & 0x80  # tool window
-                and not cloaked.value and window != shell):
-            found.append(window)
-        return True
-
-    callback = ctypes.WINFUNCTYPE(ctypes.c_int, handle, handle)(visit)
-    user32.EnumWindows(callback, None)
-    found.sort()  # an order that does not change when focus moves
-    focused = user32.GetForegroundWindow()
-    return found, found.index(focused) if focused in found else None
-
-
-def raise_window(window) -> bool:
-    # Windows lets a program change the front window only if it was the last to send input.
-    mouse(MOVE)
-    return bool(_user32().SetForegroundWindow(ctypes.c_void_p(window)))
-
-
 def desktop_position(ids, current):
     """(index, count) from the registry values: 16 bytes per virtual desktop."""
     if not ids or not current:
@@ -390,14 +360,15 @@ def _gdi32():
     return ctypes.WinDLL("gdi32", use_last_error=True)
 
 
-def grab_screen():
-    """The main screen as (width, height, BGRA bytes, rows from the top)."""
+def _gdi_calls():
+    """user32 and gdi32 with pointer-sized handles: the default int would cut HDC and HBITMAP."""
     user32 = _user32()
     gdi32 = _gdi32()
-    handle = ctypes.c_void_p  # HDC and HBITMAP are pointer-sized: the default int would cut them
+    handle = ctypes.c_void_p
     user32.GetDC.restype = handle
     user32.GetDC.argtypes = [handle]
     user32.ReleaseDC.argtypes = [handle, handle]
+    user32.PrintWindow.argtypes = [handle, handle, ctypes.c_uint]
     gdi32.CreateCompatibleDC.restype = handle
     gdi32.CreateCompatibleDC.argtypes = [handle]
     gdi32.CreateCompatibleBitmap.restype = handle
@@ -410,7 +381,15 @@ def grab_screen():
                                 ctypes.c_void_p, ctypes.c_uint]
     gdi32.DeleteObject.argtypes = [handle]
     gdi32.DeleteDC.argtypes = [handle]
-    width, height = screen_size()
+    return user32, gdi32
+
+
+def _draw(width: int, height: int, paint):
+    """(width, height, BGRA bytes, rows from the top) of what `paint(user32, gdi32, memory_dc,
+    screen_dc)` draws into a fresh bitmap; paint returns False when it failed."""
+    if width <= 0 or height <= 0:
+        raise OSError(0, "empty picture")
+    user32, gdi32 = _gdi_calls()
     screen = memory_dc = bitmap = old = None
     try:
         screen = user32.GetDC(None)
@@ -419,13 +398,13 @@ def grab_screen():
         memory_dc = gdi32.CreateCompatibleDC(screen)
         bitmap = gdi32.CreateCompatibleBitmap(screen, width, height)
         if not memory_dc or not bitmap:
-            raise OSError(ctypes.get_last_error(), "no bitmap for the screen")
+            raise OSError(ctypes.get_last_error(), "no bitmap for the picture")
         old = gdi32.SelectObject(memory_dc, bitmap)
         if not old or old == _HGDI_ERROR:
             old = None
             raise OSError(ctypes.get_last_error(), "SelectObject failed")
-        if not gdi32.BitBlt(memory_dc, 0, 0, width, height, screen, 0, 0, _SRCCOPY | _CAPTUREBLT):
-            raise OSError(ctypes.get_last_error(), "BitBlt failed")
+        if not paint(user32, gdi32, memory_dc, screen):
+            raise OSError(ctypes.get_last_error(), "drawing failed")
         gdi32.SelectObject(memory_dc, old)  # GetDIBits wants a bitmap that is not in a DC
         old = None
         header = _BITMAPINFOHEADER(biSize=ctypes.sizeof(_BITMAPINFOHEADER), biWidth=width,
@@ -443,6 +422,222 @@ def grab_screen():
             gdi32.DeleteObject(bitmap)
         if screen:
             user32.ReleaseDC(None, screen)
+
+
+def grab_rect(left: int, top: int, width: int, height: int):
+    """A piece of the desktop as the screens show it, menus and windows above included."""
+    def paint(user32, gdi32, memory_dc, screen):
+        return gdi32.BitBlt(memory_dc, 0, 0, width, height, screen, left, top, _SRCCOPY | _CAPTUREBLT)
+    return _draw(width, height, paint)
+
+
+def grab_screen():
+    """The main screen as (width, height, BGRA bytes, rows from the top)."""
+    return grab_rect(0, 0, *screen_size())
+
+
+_PW_RENDERFULLCONTENT = 2  # Windows 8.1 and later: also windows drawn by the GPU
+
+
+def print_window(window):
+    """The window alone, even when covered: (width, height, BGRA bytes, (x, y, w, h) of the
+    visible frame inside the picture, without the invisible borders of Windows 10)."""
+    outer = _RECT()
+    if not _user32().GetWindowRect(ctypes.c_void_p(window), ctypes.byref(outer)):
+        raise OSError(ctypes.get_last_error(), "GetWindowRect failed")
+    width, height = outer.right - outer.left, outer.bottom - outer.top
+
+    def paint(user32, gdi32, memory_dc, screen):
+        return user32.PrintWindow(ctypes.c_void_p(window), memory_dc, _PW_RENDERFULLCONTENT)
+    w, h, data = _draw(width, height, paint)
+    frame = window_frame(window) or (outer.left, outer.top, outer.right, outer.bottom)
+    return w, h, data, frame_in_picture((outer.left, outer.top, outer.right, outer.bottom), frame)
+
+
+def frame_in_picture(outer, frame):
+    """(x, y, w, h) of `frame` inside the picture of `outer`, both (left, top, right, bottom)."""
+    left, top = max(frame[0], outer[0]), max(frame[1], outer[1])
+    right, bottom = min(frame[2], outer[2]), min(frame[3], outer[3])
+    if right <= left or bottom <= top:
+        return 0, 0, outer[2] - outer[0], outer[3] - outer[1]
+    return left - outer[0], top - outer[1], right - left, bottom - top
+
+
+# ---- windows of other programs ----
+
+_GW_OWNER, _GA_ROOTOWNER = 4, 3
+_DWMWA_EXTENDED_FRAME_BOUNDS, _DWMWA_CLOAKED = 9, 14
+_WS_EX_TOOLWINDOW = 0x80
+_QUERY_LIMITED = 0x1000
+
+
+def _window_calls():
+    user32 = _user32()
+    handle = ctypes.c_void_p
+    for name in ("GetShellWindow", "GetForegroundWindow", "GetWindow", "GetAncestor"):
+        getattr(user32, name).restype = handle
+    user32.GetWindow.argtypes = [handle, ctypes.c_uint]
+    user32.GetAncestor.argtypes = [handle, ctypes.c_uint]
+    return user32, ctypes.WinDLL("dwmapi")
+
+
+def _cloaked(dwm, window) -> bool:
+    """On another virtual desktop, or a store app that is hidden."""
+    cloaked = ctypes.c_int32(0)
+    dwm.DwmGetWindowAttribute(ctypes.c_void_p(window), _DWMWA_CLOAKED, ctypes.byref(cloaked), 4)
+    return bool(cloaked.value)
+
+
+def _shown(user32, dwm, window) -> bool:
+    """Visible on this desktop and not minimized."""
+    h = ctypes.c_void_p(window)
+    return bool(user32.IsWindow(h) and user32.IsWindowVisible(h) and not user32.IsIconic(h)
+                and not _cloaked(dwm, window))
+
+
+def _app_window(user32, dwm, window, shell) -> bool:
+    """A window a person would switch to: shown, with a title, not owned, not a tool window."""
+    h = ctypes.c_void_p(window)
+    return bool(_shown(user32, dwm, window) and user32.GetWindowTextLengthW(h)
+                and not user32.GetWindow(h, _GW_OWNER)
+                and not user32.GetWindowLongW(h, -20) & _WS_EX_TOOLWINDOW
+                and window != shell)
+
+
+def _enum(user32):
+    """Every top-level window, front to back."""
+    handle = ctypes.c_void_p
+    found = []
+
+    def visit(window, _):
+        found.append(window)
+        return True
+
+    user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_int, handle, handle)(visit), None)
+    return [w for w in found if w]
+
+
+def windows():
+    """Return (window handles on this desktop, index of the focused one or None)."""
+    user32, dwm = _window_calls()
+    shell = user32.GetShellWindow()
+    # sorted: an order that does not change when focus moves
+    found = sorted(w for w in _enum(user32) if _app_window(user32, dwm, w, shell))
+    focused = user32.GetForegroundWindow()
+    return found, found.index(focused) if focused in found else None
+
+
+def window_frame(window):
+    """(left, top, right, bottom) in pixels of what is seen of the window, or None."""
+    rect = _RECT()
+    if ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(
+            ctypes.c_void_p(window), _DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect),
+            ctypes.sizeof(rect)) != 0:
+        return None
+    return rect.left, rect.top, rect.right, rect.bottom
+
+
+def client_rect(window):
+    """(left, top, right, bottom) in pixels of the window's inside, without title bar and menus."""
+    user32 = _user32()
+    rect, corner = _RECT(), _POINT(0, 0)
+    if not user32.GetClientRect(ctypes.c_void_p(window), ctypes.byref(rect)):
+        return None
+    if not user32.ClientToScreen(ctypes.c_void_p(window), ctypes.byref(corner)):
+        return None
+    return corner.x, corner.y, corner.x + rect.right, corner.y + rect.bottom
+
+
+def _describe(user32, window):
+    """(pid, title, frame) of a window."""
+    h = ctypes.c_void_p(window)
+    pid = ctypes.c_uint32(0)
+    user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+    length = user32.GetWindowTextLengthW(h)
+    title = ctypes.create_unicode_buffer(length + 1)
+    user32.GetWindowTextW(h, title, length + 1)
+    frame = window_frame(window)
+    if frame is None:
+        rect = _RECT()
+        user32.GetWindowRect(h, ctypes.byref(rect))
+        frame = rect.left, rect.top, rect.right, rect.bottom
+    return pid.value, title.value, frame
+
+
+def app_windows():
+    """[(handle, pid, title, (left, top, right, bottom))] of the windows a person would pick,
+    front to back."""
+    user32, dwm = _window_calls()
+    shell = user32.GetShellWindow()
+    return [(w,) + _describe(user32, w) for w in _enum(user32) if _app_window(user32, dwm, w, shell)]
+
+
+def window(window):
+    """(pid, title, frame) of a window still shown on this desktop, or None."""
+    user32, dwm = _window_calls()
+    if not _shown(user32, dwm, window):
+        return None
+    return _describe(user32, window)
+
+
+def front_root():
+    """The window that has the keyboard, or the one owning it (a dialog's main window)."""
+    user32, _ = _window_calls()
+    front = user32.GetForegroundWindow()
+    if not front:
+        return None
+    return user32.GetAncestor(ctypes.c_void_p(front), _GA_ROOTOWNER) or front
+
+
+def program_path(pid: int):
+    """The full path of a process's program, or None (for example a protected process)."""
+    kernel32 = _kernel32()
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_uint32,
+                                                    ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)]
+    process = kernel32.OpenProcess(_QUERY_LIMITED, False, pid)
+    if not process:
+        return None
+    try:
+        size = ctypes.c_uint32(1024)
+        path = ctypes.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
+            return None
+        return path.value
+    finally:
+        kernel32.CloseHandle(process)
+
+
+def program_description(path: str):
+    """The name a program gives itself ("Google Chrome", "Esplora risorse"), or None."""
+    version = ctypes.WinDLL("version")
+    size = version.GetFileVersionInfoSizeW(path, None)
+    if not size:
+        return None
+    data = ctypes.create_string_buffer(size)
+    if not version.GetFileVersionInfoW(path, 0, size, data):
+        return None
+    pointer, length = ctypes.c_void_p(), ctypes.c_uint32()
+    if not version.VerQueryValueW(data, "\\VarFileInfo\\Translation", ctypes.byref(pointer),
+                                  ctypes.byref(length)) or length.value < 4:
+        languages = [(0x0409, 0x04B0)]
+    else:
+        pairs = (ctypes.c_uint16 * (length.value // 2)).from_address(pointer.value)
+        languages = [(pairs[n], pairs[n + 1]) for n in range(0, len(pairs) - 1, 2)]
+    for language, codepage in languages:
+        key = "\\StringFileInfo\\%04x%04x\\FileDescription" % (language, codepage)
+        if version.VerQueryValueW(data, key, ctypes.byref(pointer), ctypes.byref(length)) and length.value > 1:
+            text = ctypes.wstring_at(pointer.value, length.value - 1).strip()
+            if text:
+                return text
+    return None
+
+
+def raise_window(window) -> bool:
+    # Windows lets a program change the front window only if it was the last to send input.
+    mouse(MOVE)
+    return bool(_user32().SetForegroundWindow(ctypes.c_void_p(window)))
 
 
 # ---- touch injection ----
