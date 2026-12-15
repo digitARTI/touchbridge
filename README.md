@@ -254,5 +254,5 @@ Messaggi JSON sul WebSocket `/ws`. Un dispositivo non abbinato può solo abbinar
     </picture>
   </a>
   <br>
-  <sub>Un progetto digitARTI. Human in the loop, agents in the build.</sub>
+  <sub>Un progetto digitARTI</sub>
 </p>
